@@ -1,0 +1,346 @@
+/* =====================================================================
+   style.css  画面の見た目と、名刺の印刷の見た目
+   テーマは夜のガレージ（シャッター、上からの明かり、床の注意線）
+   年上の人も使うので、文字は大きめ、飾りは控えめにする
+   ===================================================================== */
+
+/* 色と文字はここでまとめて決める */
+:root {
+  --bg: #121316;
+  --card: #1d1f24;      /* 工具箱の鉄板の色 */
+  --field: #111216;
+  --text: #ececee;
+  --muted: #b4b6bd;
+  --line: #383b43;
+  --red: #c8202c;
+  --yellow: #e9c25a;    /* 明かりの色 */
+  /* 筆で書いたような文字。入っていなければ明朝体になる */
+  --brush: "HGP行書体", "HG行書体", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  /* 見出し用の太い文字 */
+  --heavy: "HGS創英角ｺﾞｼｯｸUB", "HG創英角ゴシックUB", "Hiragino Kaku Gothic StdN", "BIZ UDGothic", "Yu Gothic", sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* hidden を付けた部品は必ず隠す */
+html { color-scheme: dark; font-size: 17px; }
+
+body {
+  margin: 0;
+  padding: 0 12px 48px;
+  min-height: 100vh;
+  /* コンクリートの壁。大きな板の継ぎ目をうすく入れる */
+  background:
+    repeating-linear-gradient(90deg, transparent 0 239px, rgba(0, 0, 0, .35) 239px 240px),
+    repeating-linear-gradient(180deg, transparent 0 179px, rgba(0, 0, 0, .35) 179px 180px),
+    var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", "Yu Gothic UI", sans-serif;
+  line-height: 1.7;
+}
+main { max-width: 860px; margin: 0 auto; }
+a { color: var(--yellow); }
+img { max-width: 100%; }
+.small { color: var(--muted); font-size: .9rem; }
+h1, h2, h3, h4 { color: #fff; line-height: 1.3; }
+h1 { font-family: var(--heavy); }   /* 小さい見出しは、読みやすいふつうの文字にする */
+
+/* ===== 画面の一番上（ガレージの中） ===== */
+.masthead {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 0 0 24px;
+  padding: 28px 24px 24px;
+  /* 上から順に：床の注意線（黄色と黒のしま）、上からの明かり、シャッターの横じま */
+  background:
+    repeating-linear-gradient(135deg, #b8952f 0 12px, #14151a 12px 24px) bottom / 100% 8px no-repeat,
+    radial-gradient(ellipse 60% 90% at 72% 0, rgba(255, 205, 120, .24), transparent 70%),
+    repeating-linear-gradient(180deg, #2b2d33 0 2px, #222429 2px 18px, #15161a 18px 20px);
+  border: 1px solid var(--line);
+  border-top: none;
+}
+.masthead h1 {
+  margin: 10px 0 0;
+  padding-right: .15em;            /* 斜めの文字の右はしが切れないようにする */
+  font-size: clamp(2.6rem, 10vw, 4.4rem);
+  font-style: italic;
+  letter-spacing: .02em;
+  text-shadow: 3px 3px 0 var(--red);
+}
+.sub { max-width: 21em; margin: 10px 0 0; font-size: .95rem; text-shadow: 0 1px 3px #000; }
+/* 筆文字の看板 */
+.badge {
+  order: -1;                       /* タイトルより上に出す */
+  padding: 2px 14px;
+  border-left: 4px solid var(--red);
+  background: rgba(0, 0, 0, .55);
+  color: var(--yellow);
+  font-family: var(--brush);
+  font-size: 1.25rem;
+  letter-spacing: .2em;
+}
+
+/* ===== 箱と見出し ===== */
+.card {
+  margin-bottom: 20px;
+  padding: 24px;
+  /* 四すみに鉄板を留めるネジを描く */
+  background:
+    radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) left 4px top 4px / 14px 14px no-repeat,
+    radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) right 4px top 4px / 14px 14px no-repeat,
+    radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) left 4px bottom 4px / 14px 14px no-repeat,
+    radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) right 4px bottom 4px / 14px 14px no-repeat,
+    var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .4);
+}
+h2 {
+  margin: 0 0 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.35rem;
+  font-style: italic;
+}
+/* 見出しの左の赤い斜めの2本線 */
+h2::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: .9em;
+  margin-right: 10px;
+  background: linear-gradient(90deg, var(--red) 0 7px, transparent 7px 11px, var(--red) 11px);
+  transform: skewX(-18deg);
+}
+
+/* ===== 入力欄 ===== */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+.full { grid-column: 1 / -1; }
+label { display: block; font-size: .95rem; font-weight: 700; }
+input, select, textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  border: 1px solid #5c606b;
+  border-radius: 4px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+  font-size: 1rem;            /* 小さいと iPhone が入力時に勝手に拡大する */
+}
+input:focus, select:focus, textarea:focus { outline: 3px solid var(--yellow); outline-offset: 1px; }
+::placeholder { color: #868993; }
+textarea { resize: vertical; }
+input[type="file"] { padding: 10px; border-style: dashed; cursor: pointer; }
+input[type="file"]::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 3px;
+  background: #dcdde1;
+  color: #111;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.check { display: flex; align-items: center; gap: 10px; margin-top: 14px; cursor: pointer; }
+.check input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--red); }
+.required {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 2px;
+  background: var(--red);
+  color: #fff;
+  font-size: .75rem;
+}
+
+/* カスタム1件ぶん */
+.custom {
+  min-width: 0;
+  margin: 0 0 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--red);
+  border-radius: 4px;
+}
+.custom legend { padding: 0 10px; color: var(--yellow); font-weight: 800; }
+.photo-now img { display: block; max-height: 150px; margin-top: 10px; border-radius: 3px; }
+
+/* ===== ボタン ===== */
+button, .btn {
+  display: inline-block;
+  min-height: 48px;              /* 指で押しやすい高さ */
+  padding: 10px 26px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--red);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover, .btn:hover { filter: brightness(1.15); }
+button:focus-visible, .btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: wait; }
+.secondary { background: #353841; border-color: #646976; }
+.danger { background: transparent; border-color: #e0606c; color: #ff9aa3; }
+.small-btn { min-height: 42px; padding: 6px 18px; font-size: .9rem; }
+.button-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.copy-row { display: flex; gap: 8px; align-items: stretch; margin-top: 6px; }
+.copy-row input { flex: 1; min-width: 0; margin: 0; }
+.copy-row button { white-space: nowrap; }
+#addCustom { width: 100%; }
+#save { min-width: 240px; font-size: 1.1rem; }
+
+.notice { padding: 12px 14px; border-left: 4px solid var(--yellow); border-radius: 3px; background: #2b2515; color: #f3d584; font-weight: 700; }
+.notice:empty { display: none; }
+
+/* ===== 登録した車の一覧 ===== */
+.my-cars { list-style: none; margin: 0; padding: 0; }
+.my-cars li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.my-cars span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
+
+/* ===== 公開ページ ===== */
+.brandbar { margin: 18px 0; }
+.brandbar a { color: #fff; font-family: var(--heavy); font-style: italic; font-size: 1.5rem; text-decoration: none; text-shadow: 2px 2px 0 var(--red); }
+
+.owner-box { border: 2px dashed var(--yellow); }
+.owner-box p { margin-top: 0; }
+
+/* 車の紹介は、ガレージのシャッターの前に置いたように見せる */
+.hero {
+  padding: 0 0 20px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 0, rgba(255, 205, 120, .18), transparent 70%),
+    repeating-linear-gradient(180deg, #2b2d33 0 2px, #222429 2px 18px, #15161a 18px 20px);
+}
+.hero > img { display: block; width: 100%; max-height: 520px; object-fit: cover; border-bottom: 4px solid var(--red); }
+.hero p, .hero h1 { margin: 8px 24px; overflow-wrap: anywhere; text-shadow: 0 1px 3px #000; }
+.hero .maker { margin-top: 20px; color: var(--yellow); font-weight: 800; letter-spacing: .2em; }
+.hero h1 { margin-top: 0; font-size: clamp(2.2rem, 9vw, 4rem); font-style: italic; text-shadow: 3px 3px 0 var(--red); }
+/* 型式はナンバープレート風 */
+.hero .katashiki {
+  display: table;
+  margin-top: 14px;
+  padding: 4px 20px;
+  border: 3px solid #14532d;
+  border-radius: 6px;
+  background: #f4f4ee;
+  color: #14532d;
+  font-size: .85rem;
+  font-weight: 700;
+  text-shadow: none;
+}
+.katashiki span { margin-left: 6px; font-size: 1.4rem; letter-spacing: .08em; }
+.hero .owner { margin-top: 14px; color: var(--muted); }
+.owner span { color: #fff; font-weight: 700; }
+.comment, .memo { white-space: pre-wrap; overflow-wrap: anywhere; }   /* 改行をそのまま表示する */
+.comment:empty { display: none; }
+
+/* 仕様の表 */
+.spec { width: 100%; border-collapse: collapse; }
+.spec th, .spec td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.spec th { width: 8.5em; color: var(--muted); font-weight: 500; font-size: .9rem; }
+.spec td { overflow-wrap: anywhere; }
+
+/* 車の仕様だけは、タイル状に並べて諸元表らしくする */
+.spec-sheet, .spec-sheet tbody { display: block; }
+.spec-sheet tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.spec-sheet tr { display: flex; flex-direction: column; padding: 10px 14px; border-left: 3px solid var(--red); background: var(--field); }
+.spec-sheet th, .spec-sheet td { width: auto; padding: 0; border: none; }
+.spec-sheet td { font-weight: 700; font-size: 1.1rem; }
+
+/* カスタム内容 */
+h3 { margin: 24px 0 12px; padding: 3px 14px; border-left: 4px solid var(--yellow); background: var(--field); color: var(--yellow); font-size: 1.05rem; }
+h4 { margin: 0 0 8px; font-size: 1.15rem; }
+.item { margin-bottom: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); overflow-wrap: anywhere; }
+.item img { display: block; max-height: 340px; margin-bottom: 10px; border-radius: 3px; }
+.total { margin: 20px 0 0; padding-top: 10px; border-top: 2px solid var(--yellow); font-weight: 800; font-size: 1.2rem; text-align: right; }
+
+.share { text-align: center; }
+.share h2 { text-align: left; }
+.qr { display: block; width: min(240px, 100%); margin: 0 auto 18px; border: 6px solid #fff; border-radius: 4px; }
+.share .notice { text-align: left; }
+.footer { margin-top: 28px; text-align: center; font-weight: 700; }
+
+/* ===== 名刺（91mm × 55mm） ===== */
+.preview { overflow-x: auto; margin: 12px 0 16px; }
+.meishi {
+  display: flex;
+  justify-content: space-between;
+  gap: 3mm;
+  width: 91mm;
+  height: 55mm;
+  padding: 5mm;
+  overflow: hidden;
+  /* シャッターの横じまと、下の赤い線 */
+  background:
+    linear-gradient(var(--red), var(--red)) left 0 bottom 0 / 100% 2mm no-repeat,
+    repeating-linear-gradient(180deg, #212328 0 2.6mm, #191b1f 2.6mm 3mm);
+  color: #fff;
+  font-size: 16px;               /* 画面の文字の大きさを変えても、名刺は同じにする */
+  line-height: 1.35;
+}
+.meishi p { margin: 0; font-size: 8pt; overflow-wrap: anywhere; }
+.meishi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.meishi .meishi-owner { margin-bottom: 2.5mm; font-size: 12pt; font-weight: 700; }
+.meishi .meishi-maker { color: var(--yellow); font-weight: 800; letter-spacing: .1em; }
+.meishi .meishi-model { margin-bottom: 1mm; font-family: var(--heavy); font-style: italic; font-weight: 800; font-size: 15pt; }
+.meishi-qr { width: 28mm; align-self: flex-end; text-align: center; }
+.meishi-qr img { display: block; width: 28mm; height: 28mm; background: #fff; }
+.meishi .meishi-qr p { margin-top: .5mm; font-size: 6pt; }
+.sheet { display: none; }
+
+/* ===== 画面の幅が広いとき ===== */
+@media screen and (min-width: 760px) {
+  .masthead { padding: 40px 32px 48px; }
+}
+
+/* ===== スマホ ===== */
+@media (max-width: 600px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 20px 14px; }
+  .masthead { padding: 20px 14px 18px; }
+  .hero { padding: 0 0 16px; }
+  .hero p, .hero h1 { margin-left: 14px; margin-right: 14px; }
+  .custom { padding: 12px; }
+  .copy-row { flex-direction: column; }
+  .copy-row input { flex: none; }
+  .button-row > button, .button-row > .btn { width: 100%; }
+  .button-row > .small-btn { width: auto; flex: 1; padding: 6px 10px; white-space: nowrap; }
+  .button-row > .small-btn.danger { flex-basis: 100%; }   /* 「消す」は押し間違えないように下の段へ */
+  .my-cars li { flex-wrap: wrap; }
+  .my-cars span { flex-basis: 100%; }
+}
+
+/* 幅がせまい画面では、名刺の見本を縮めて全体が見えるようにする */
+@media screen and (max-width: 440px) {
+  .preview .meishi { zoom: .8; }
+}
+@media screen and (max-width: 350px) {
+  .preview .meishi { zoom: .7; }
+}
+
+/* ===== 印刷するときだけ ===== */
+@page { size: A4; margin: 7mm 14mm; }
+
+@media print {
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { min-height: 0; padding: 0; background: #fff; }
+  main { display: none; }                      /* 画面の内容は印刷しない */
+  .sheet {
+    display: grid;
+    grid-template-columns: 91mm 91mm;          /* 横に2枚 × 縦に5段 */
+    grid-auto-rows: 55mm;
+  }
+  .sheet .meishi { outline: 0.2mm dashed #9CA3AF; }   /* 切り取り線 */
+}

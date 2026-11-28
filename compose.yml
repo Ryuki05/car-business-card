@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .                  # Dockerfile からコンテナの元（イメージ）を作る
+    ports:
+      - '3000:3000'           # PCの3000番を、コンテナの3000番につなぐ
+    volumes:
+      - .:/app                # このフォルダをコンテナの中から使う（data.db と写真が手元に残る）
+    working_dir: /app
+    command: node --experimental-sqlite server.js
+    env_file: .env            # .env に書いた設定をアプリに渡す
