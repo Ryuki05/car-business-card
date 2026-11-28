@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDFダウンロード｜カー名刺</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="topbar" class="topbar"></header>
+<main>
+<p id="loading">読み込んでいます…</p>
+
+<div id="page" hidden>
+<section class="card share">
+<h2>QRコードからダウンロード</h2>
+<p class="car-name" id="carName"></p>
+<p>スマホでこのQRコードを読み取ると、このページが開きます。下のボタンからPDFを保存できます。</p>
+<img id="qr" class="qr" alt="PDFダウンロードページのQRコード">
+<div class="copy-row">
+<input id="pdfUrl" readonly aria-label="PDFダウンロードページのリンク">
+<button type="button" id="copy">リンクをコピー</button>
+</div>
+<p id="localWarning" class="notice" hidden>今は、このパソコンの中だけで使う設定です。スマホから読み取るには、README の「スマホで QRコードを読む」を設定してください。</p>
+</section>
+
+<section class="card">
+<h2>この端末に保存する</h2>
+<p>愛車の仕様とカスタム内容を、A4のPDFにまとめて保存します。</p>
+<div class="button-row">
+<button type="button" id="openPdf">PDFでダウンロード</button>
+</div>
+</section>
+</div>
+</main>
+
+<!-- ダウンロードの前に出す注意事項 -->
+<dialog id="pdfDialog" aria-labelledby="pdfDialogTitle">
+<h2 id="pdfDialogTitle">ダウンロード前の注意事項</h2>
+<ul>
+<li>PDFには、ニックネーム、写真、カスタム内容、SNSのリンクが載ります。個人情報が入っていないか確認してください。</li>
+<li>保存したPDFは、あとで内容を直したり登録を消したりしても変わりません。渡した相手の手元にも残ります。</li>
+<li>ほかの人の車の内容は、本人の許可なく配ったりインターネットに載せたりしないでください。</li>
+<li>内容は登録者が入力したものです。正しさや、車検に通る改造であることを保証するものではありません。</li>
+<li>費用は、登録者が公開にしている場合だけ載ります。</li>
+</ul>
+<label class="check"><input type="checkbox" id="agree">注意事項を確認しました</label>
+<p id="pdfNotice" class="notice" role="alert"></p>
+<div class="button-row">
+<button type="button" id="downloadPdf" disabled>ダウンロードする</button>
+<button type="button" id="closePdf" class="secondary">やめる</button>
+</div>
+</dialog>
+
+<script src="/common.js"></script>
+<script src="/pdf-page.js"></script>
+</body>
+</html>

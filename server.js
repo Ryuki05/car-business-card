@@ -6,6 +6,11 @@
 //    ・登録すると、その車専用のページ（リンク）と QRコードができる
 //    ・リンクか QRコードを開いた人は、内容を見るだけ（直せない）
 //    ・直したり消したりできるのは「編集キー」を持っている本人だけ
+//    ・名前や住所などの個人情報は登録しない
+//
+//  入口（ポート）は2つ
+//    3000番 … 登録・編集もできる。このパソコンからだけ開ける
+//    3001番 … 見るだけ。.env で許可すると、同じ Wi-Fi のスマホから開ける
 //
 //  起動：docker compose up　→　http://localhost:3000
 // =====================================================================
@@ -15,8 +20,15 @@ const path = require('path');
 const crypto = require('crypto');        // 推測されにくいIDを作るのに使う
 const db = require('./db');              // データベースの読み書き（db.js）
 const { makeQrSvg } = require('./qr');   // QRコードを作る部品（qr.js）
+const { makePdf } = require('./pdf');    // PDFを作る部品（pdf.js）
+const security = require('./security');  // 安全のための部品（security.js）
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || 3000);            // 編集もできる入口
+const VIEW_PORT = Number(process.env.VIEW_PORT || PORT + 1);   // 見るだけの入口
+// どこからの接続を受けるか。127.0.0.1 は「このパソコンの中だけ」
+const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
+const VIEW_HOST = process.env.VIEW_HOST || process.env.BIND_ADDR || '127.0.0.1';
+const APP_URL = (process.env.APP_URL || '').replace(/\/+$/, '');   // 最後の / は取っておく
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });   // 写真の保存先。なければ作る
@@ -40,7 +52,7 @@ const MIME = {
 // 車の入力欄の一覧：[名前, 画面での呼び方, 最大の文字数, 必須かどうか]
 // 欄を増やしたいときは、ここと db.js と画面に1つずつ足す
 const CAR_FIELDS = [
-  ['ownerName', 'オーナー名', 30, true],
+  ['ownerName', 'ニックネーム', 20, true],   // 本名は入れない
   ['maker', 'メーカー', 40, true],
   ['model', '車名', 60, true],
   ['katashiki', '型式', 40, true],
@@ -53,7 +65,13 @@ const CAR_FIELDS = [
   ['drive', '駆動方式', 10, false],
   ['transmission', 'ミッション', 40, false],
   ['mileage', '走行距離', 20, false],
-  ['sns', 'SNSのURL', 200, false],
+  ['instagram', 'InstagramのURL', 200, false],
+  ['x', 'XのURL', 200, false],
+  ['youtube', 'YouTubeのURL', 200, false],
+  ['tiktok', 'TikTokのURL', 200, false],
+  ['facebook', 'FacebookのURL', 200, false],
+  ['minkara', 'みんカラのURL', 200, false],
+  ['sns', 'その他のURL', 200, false],
   ['comment', 'ひとこと', 1000, false],
 ];
 
@@ -75,6 +93,35 @@ const CATEGORIES = [
   '外装（エアロ）', '塗装・ラッピング', 'ライト', '内装', 'オーディオ・電装', 'ECU・制御', '補強', 'その他',
 ];
 
+// SNSごとに、リンク先として認めるサイト
+// 「Instagram」と書いたボタンから、にせのサイトに飛ばされないようにする
+const SNS_SITES = {
+  instagram: ['instagram.com'],
+  x: ['x.com', 'twitter.com'],
+  youtube: ['youtube.com', 'youtu.be'],
+  tiktok: ['tiktok.com'],
+  facebook: ['facebook.com'],
+  minkara: ['minkara.carview.co.jp'],
+  sns: null,                                   // その他はどのサイトでもよい
+};
+
+// URL に問題があれば理由を返す
+function checkUrl(key, value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return 'の形が正しくありません';
+  }
+  // javascript: などは危ないので https だけ。ID やパスワード入りの URL も断る
+  if (url.protocol !== 'https:' || url.username || url.password) return 'は https:// で始まるものを入力してください';
+  const sites = SNS_SITES[key];
+  if (sites && !sites.some((s) => url.hostname === s || url.hostname.endsWith('.' + s))) {
+    return 'は ' + sites.join(' か ') + ' のアドレスを入力してください';
+  }
+  return null;
+}
+
 // 欄の一覧に沿って値を取り出す。問題があれば error を返す
 function pickFields(data, fields, prefix) {
   const result = {};
@@ -83,6 +130,9 @@ function pickFields(data, fields, prefix) {
     const value = String(data[key] ?? '').trim();
     if (required && value === '') return { error: prefix + label + 'を入力してください' };
     if (value.length > max) return { error: prefix + label + 'は' + max + '文字以内で入力してください' };
+    // URL の欄は別の方法で調べる。それ以外は個人情報が入っていないか調べる
+    const personal = key in SNS_SITES ? null : security.findPersonalInfo(value);
+    if (personal) return { error: prefix + label + 'に' + personal + 'のような文字があります。個人情報は入力しないでください' };
     result[key] = value;
   }
   return { result };
@@ -99,9 +149,10 @@ function checkCard(data) {
   if (car.year && !/^(19|20)\d{2}$/.test(car.year)) {
     return { error: '年式は西暦4けたで入力してください（例：1998）' };
   }
-  // javascript: などで始まるURLをリンクにすると危ないので、http と https だけ許可する
-  if (car.sns && !/^https?:\/\/\S+$/i.test(car.sns)) {
-    return { error: 'SNSのURLは http:// か https:// で始めてください' };
+  for (const [key, label] of CAR_FIELDS) {
+    if (!(key in SNS_SITES) || !car[key]) continue;
+    const problem = checkUrl(key, car[key]);
+    if (problem) return { error: label + problem };
   }
 
   if (!Array.isArray(data.customs)) return { error: 'カスタムの形が正しくありません' };
@@ -150,6 +201,10 @@ async function readBuffer(req, limit) {
 }
 
 async function readJson(req) {
+  // JSON と名乗っていないものは受け取らない（別のサイトのフォームから送れないようにする）
+  if (!String(req.headers['content-type']).startsWith('application/json')) {
+    throw new HttpError(415, 'データの種類が違います');
+  }
   const buffer = await readBuffer(req, MAX_JSON);
   try {
     return JSON.parse(buffer.toString('utf8'));
@@ -172,7 +227,7 @@ class HttpError extends Error {
 function requireOwner(req, slug) {
   const car = db.findCar(slug);
   if (!car) throw new HttpError(404, 'この車は登録されていません');
-  if (req.headers['x-edit-key'] !== car.editKey) {
+  if (!security.isSameKey(req.headers['x-edit-key'] || '', car.editKey)) {
     throw new HttpError(403, '編集キーが違います');
   }
   return car;
@@ -191,9 +246,11 @@ function publicCard(car) {
 // QRコードに入れるアドレスの前半部分
 // スマホから読むときは localhost では開けないので、.env の APP_URL を使う
 function baseUrl(req) {
-  const url = process.env.APP_URL || 'http://' + req.headers.host;
-  return url.replace(/\/+$/, '');   // 最後の / は取っておく
+  return APP_URL || 'http://' + req.headers.host;
 }
+
+// ページの種類と URL の後ろの部分
+const PAGES = { profile: '', pdf: '/pdf' };
 
 // ===== 写真 =======================================================
 
@@ -228,18 +285,55 @@ async function receivePhoto(req) {
   const ext = imageType(buffer);
   if (!ext) throw new HttpError(400, '写真は JPEG か PNG だけです');
 
+  // 撮影場所などの情報を消してから保存する
+  const clean = ext === '.jpg' ? security.cleanJpeg(buffer) : security.cleanPng(buffer);
+  if (!clean) throw new HttpError(400, '写真が壊れているようです');
+
   // 保存する名前はサーバーで決める（送られてきた名前は使わない）
   const fileName = Date.now() + '-' + crypto.randomBytes(4).toString('hex') + ext;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fileName), buffer);
+  fs.writeFileSync(path.join(UPLOAD_DIR, fileName), clean);
   return fileName;
+}
+
+// ===== PDF =======================================================
+
+const MAX_PDF = 2;       // 同時に作る PDF の数の上限
+let pdfRunning = 0;      // 今作っている数
+
+// ダウンロードするときのファイル名（カー名刺_日産_シルビア.pdf）
+// ファイル名に使えない記号は _ に置きかえる
+function pdfName(car) {
+  return ('カー名刺_' + car.maker + '_' + car.model).replace(/[\\/:*?"<>|'\s]/g, '_') + '.pdf';
 }
 
 // ===== URL ごとの処理 =============================================
 
-async function handle(req, res) {
+// canEdit は、編集もできる入口（3000番）から来たら true
+async function handle(req, res, canEdit) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
   const method = req.method;
+
+  if (!security.isAllowedHost(req, canEdit ? PORT : VIEW_PORT, canEdit ? '' : APP_URL)) {
+    throw new HttpError(403, 'このアドレスからは開けません');
+  }
+
+  const isRead = method === 'GET';
+  if (!isRead) {
+    // 見るだけの入口では、登録・変更・削除はできない
+    if (!canEdit) throw new HttpError(403, '登録や編集は、アプリを動かしているパソコンで行ってください');
+    if (!security.isSameOrigin(req)) throw new HttpError(403, '別のサイトからの操作はできません');
+  }
+  // 変更は1分に300回まで、PDF は1分に10回まで
+  const ip = req.socket.remoteAddress;
+  if (!isRead && !security.checkRate('write ' + ip, 300)) {
+    throw new HttpError(429, '操作が多すぎます。1分ほど待ってください');
+  }
+
+  // 画面が「ここで編集できるか」を知るため
+  if (isRead && pathname === '/api/info') {
+    return sendJson(res, 200, { canEdit });
+  }
 
   // 画面の選択肢に使うカテゴリの一覧
   if (method === 'GET' && pathname === '/api/categories') {
@@ -252,9 +346,9 @@ async function handle(req, res) {
     if (checked.error) throw new HttpError(400, checked.error);
 
     // 番号を 1, 2, 3 にすると他の人の車が当てられるので、ランダムな文字にする
-    const slug = crypto.randomBytes(6).toString('base64url');
-    const editKey = crypto.randomBytes(18).toString('base64url');
-    db.createCar(slug, editKey, checked.car, checked.customs);
+    const slug = crypto.randomBytes(9).toString('base64url');
+    const editKey = crypto.randomBytes(24).toString('base64url');
+    db.createCar(slug, security.hashKey(editKey), checked.car, checked.customs);
 
     const car = db.findCar(slug);
     return sendJson(res, 201, { slug, editKey, customs: db.listCustoms(car.id) });
@@ -272,7 +366,7 @@ async function handle(req, res) {
 
   // 編集画面に読み込む（本人だけ。非公開の費用も返す）
   const own = pathname.match(/^\/api\/cars\/([\w-]+)\/edit$/);
-  if (own && method === 'GET') {
+  if (own && method === 'GET' && canEdit) {
     const car = requireOwner(req, own[1]);
     const { editKey, id, ...data } = car;
     return sendJson(res, 200, { ...data, customs: db.listCustoms(car.id) });
@@ -319,12 +413,45 @@ async function handle(req, res) {
     return sendJson(res, 200, { ok: true, photo: fileName });
   }
 
-  // QRコードの画像（/qr/〇〇.svg）
+  // プロフィールを PDF でダウンロード（/pdf/〇〇.pdf）
+  const pdfMatch = pathname.match(/^\/pdf\/([\w-]+)\.pdf$/);
+  if (pdfMatch && method === 'GET') {
+    const car = db.findCar(pdfMatch[1]);
+    if (!car) throw new HttpError(404, 'この車は登録されていません');
+    // ブラウザを動かすのは重いので、同時に作るのは2つまで
+    if (!security.checkRate('pdf ' + ip, 10)) {
+      throw new HttpError(429, '短い時間に何度も作っています。1分ほど待ってください');
+    }
+    if (pdfRunning >= MAX_PDF) throw new HttpError(503, 'ほかのPDFを作っています。少し待ってからもう一度押してください');
+
+    pdfRunning++;
+    try {
+      // 公開ページと同じ内容を使う（非公開の費用は PDF にも載らない）
+      const data = publicCard({ ...car });
+      const pdf = await makePdf(data, CATEGORIES, baseUrl(req) + '/card/' + car.slug, UPLOAD_DIR);
+      // 日本語のファイル名は、そのまま書けないので encodeURIComponent で包む
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'attachment; filename="car-' + car.slug + '.pdf"; ' +
+                               "filename*=UTF-8''" + encodeURIComponent(pdfName(car)),
+      });
+      return res.end(pdf);
+    } catch (error) {
+      console.error(error);
+      throw new HttpError(500, 'PDFを作れませんでした');
+    } finally {
+      pdfRunning--;                 // 成功しても失敗しても数を戻す
+    }
+  }
+
+  // QRコードの画像（/qr/〇〇.svg はプロフィール、?page=pdf は PDF のページ）
   const qr = pathname.match(/^\/qr\/([\w-]+)\.svg$/);
   if (qr && method === 'GET') {
     if (!db.findCar(qr[1])) throw new HttpError(404, 'この車は登録されていません');
+    const suffix = PAGES[url.searchParams.get('page') || 'profile'];
+    if (suffix === undefined) throw new HttpError(404, 'そのページはありません');
     res.writeHead(200, { 'Content-Type': MIME['.svg'] });
-    return res.end(makeQrSvg(baseUrl(req) + '/card/' + qr[1]));
+    return res.end(makeQrSvg(baseUrl(req) + '/card/' + qr[1] + suffix));
   }
 
   if (method !== 'GET') throw new HttpError(404, 'そのURLはありません');
@@ -333,12 +460,24 @@ async function handle(req, res) {
   const up = pathname.match(/^\/uploads\/([\w-]+\.(?:jpg|png))$/);
   if (up) return sendFile(res, path.join(UPLOAD_DIR, up[1]));
 
-  // 公開ページ（/card/〇〇）は、どの車でも同じ card.html を返す。中身は画面側で読み込む
-  if (/^\/card\/[\w-]+$/.test(pathname)) return sendFile(res, path.join(PUBLIC_DIR, 'card.html'));
+  // 車ごとのページ。どの車でも同じ HTML を返して、中身は画面側で読み込む
+  //   /card/〇〇        プロフィール
+  //   /card/〇〇/qr     紹介用QRコード
+  //   /card/〇〇/pdf    PDFのダウンロード
+  //   /card/〇〇/print  名刺の印刷
+  const page = pathname.match(/^\/card\/[\w-]+(?:\/(qr|pdf|print))?$/);
+  if (page) {
+    const files = { qr: 'share.html', pdf: 'pdf.html', print: 'print.html' };
+    return sendFile(res, path.join(PUBLIC_DIR, files[page[1]] || 'card.html'));
+  }
 
   // それ以外は public フォルダの中のファイル（英数字の名前だけ許可する）
   const name = pathname === '/' ? 'index.html' : pathname.slice(1);
   if (!/^[\w-]+\.(html|css|js)$/.test(name)) throw new HttpError(404, 'そのURLはありません');
+  // 見るだけの入口では、登録・編集の画面を出さない
+  if (!canEdit && name === 'index.html') {
+    throw new HttpError(403, '登録や編集は、アプリを動かしているパソコンで行ってください');
+  }
   return sendFile(res, path.join(PUBLIC_DIR, name));
 }
 
@@ -348,27 +487,31 @@ function sendFile(res, filePath) {
       res.writeHead(404, { 'Content-Type': MIME['.html'] });
       return res.end('<h1>404 Not Found</h1>');
     }
-    res.writeHead(200, {
-      'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream',
-      'X-Content-Type-Options': 'nosniff',   // 中身を勝手に別の種類だと判断させない
-    });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
     res.end(data);
   });
 }
 
-const server = http.createServer((req, res) => {
-  console.log(req.method + ' ' + req.url);
+function startServer(port, host, canEdit) {
+  const server = http.createServer((req, res) => {
+    // 編集キーが残らないように、記録するのは操作の種類と場所だけ
+    console.log(req.method + ' ' + req.url);
+    security.setSecurityHeaders(res);
 
-  // エラーはここでまとめて受け取る（サーバーが止まらないようにする）
-  handle(req, res).catch((error) => {
-    if (!error.status) console.error(error);
-    const message = error.status ? error.message : 'サーバーでエラーが起きました';
-    sendJson(res, error.status || 500, { error: message });
+    // エラーはここでまとめて受け取る（サーバーが止まらないようにする）
+    handle(req, res, canEdit).catch((error) => {
+      if (!error.status) console.error(error);
+      const message = error.status ? error.message : 'サーバーでエラーが起きました';
+      sendJson(res, error.status || 500, { error: message });
+    });
   });
-});
+  server.requestTimeout = 30000;   // 送るのに30秒以上かかる接続は切る
+  server.listen(port, host);
+  return server;
+}
 
-// 0.0.0.0 にしておくと、同じ Wi-Fi のスマホからも開ける
-server.listen(PORT, '0.0.0.0', () => {
-  console.log('カー名刺を起動しました → http://localhost:' + PORT);
-  console.log('QRコードのアドレス：' + (process.env.APP_URL || '（APP_URL が未設定なので、開いたときのアドレス）'));
-});
+startServer(PORT, ADMIN_HOST, true);
+startServer(VIEW_PORT, VIEW_HOST, false);
+console.log('カー名刺を起動しました → http://localhost:' + PORT);
+console.log('見るだけの入口 → http://localhost:' + VIEW_PORT);
+console.log('QRコードのアドレス：' + (APP_URL || '（APP_URL が未設定なので、開いたときのアドレス）'));

@@ -1,0 +1,46 @@
+/* =====================================================================
+   report.css  ダウンロードする PDF の見た目
+   紙に印刷しやすいように、画面とは違って白い背景にする
+   ===================================================================== */
+@page { size: A4; margin: 14mm; }
+/* ページ番号（紙の下の真ん中に「1 / 2」） */
+@page {
+  @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; color: #6B7280; }
+}
+
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  margin: 0;
+  color: #17181c;
+  font-family: "Noto Sans CJK JP", "Yu Gothic", "Meiryo", "Hiragino Sans", sans-serif;
+  font-size: 10pt;
+  line-height: 1.6;
+}
+p { margin: 0; overflow-wrap: anywhere; }
+
+/* 見出し：左に車の名前、右に QRコード */
+.head { display: flex; justify-content: space-between; gap: 8mm; padding-bottom: 4mm; border-bottom: 1.5mm solid #c8202c; }
+.title { flex: 1; min-width: 0; }
+.maker { color: #c8202c; font-weight: 700; letter-spacing: .15em; }
+h1 { margin: 0 0 2mm; font-size: 24pt; line-height: 1.25; overflow-wrap: anywhere; }
+.qr { width: 30mm; text-align: center; font-size: 7pt; }
+.qr svg { display: block; width: 30mm; height: 30mm; }
+.url { margin-top: 1mm; color: #6B7280; font-size: 8pt; text-align: right; }
+
+img.car-photo { display: block; max-width: 100%; max-height: 90mm; margin: 4mm auto 0; }
+img.part-photo { display: block; max-width: 100%; max-height: 60mm; margin-top: 2mm; }
+.memo { white-space: pre-wrap; }              /* 改行をそのまま出す */
+.comment { margin-top: 4mm; }
+
+h2 { margin: 6mm 0 2mm; padding-left: 3mm; border-left: 1.5mm solid #c8202c; font-size: 13pt; break-after: avoid; }
+h3 { margin: 4mm 0 2mm; padding: 1mm 3mm; background: #e5e7eb; font-size: 10.5pt; break-after: avoid; }
+h4 { margin: 0 0 1mm; font-size: 11pt; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid #9CA3AF; padding: 1mm 2mm; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { width: 32mm; background: #f3f4f6; font-weight: 700; }
+tr, .item { break-inside: avoid; }            /* 1件が2ページに分かれないようにする */
+.item { margin-bottom: 4mm; }
+
+.total { margin-top: 3mm; font-size: 12pt; font-weight: 700; text-align: right; }
+.note { margin-top: 6mm; color: #6B7280; font-size: 8pt; }

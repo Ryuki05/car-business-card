@@ -9,6 +9,7 @@
 // =====================================================================
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');   // Node.js に最初から入っている
+const { hashKey } = require('./security');
 
 const db = new DatabaseSync(path.join(__dirname, 'data.db'));
 
@@ -16,8 +17,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS cars (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     slug         TEXT NOT NULL UNIQUE,   -- URLに使うランダムな文字
-    editKey      TEXT NOT NULL,          -- 本人だけが知っている編集キー
-    ownerName    TEXT NOT NULL,
+    editKey      TEXT NOT NULL,          -- 編集キーを元に戻せない形にしたもの
+    ownerName    TEXT NOT NULL,          -- ニックネーム
     maker        TEXT NOT NULL,          -- メーカー
     model        TEXT NOT NULL,          -- 車名
     katashiki    TEXT NOT NULL,          -- 型式
@@ -56,10 +57,24 @@ db.exec(`
   )
 `);
 
+// 前の版で作った data.db も使えるようにする
+// 足りない列だけを後から足す（登録した内容は消えない）
+const existing = db.prepare('PRAGMA table_info(cars)').all().map((c) => c.name);
+for (const column of ['instagram', 'x', 'youtube', 'tiktok', 'facebook', 'minkara']) {
+  if (!existing.includes(column)) db.exec('ALTER TABLE cars ADD COLUMN ' + column + " TEXT NOT NULL DEFAULT ''");
+}
+// 前の版はキーをそのまま保存していたので、ハッシュに置きかえる
+for (const car of db.prepare('SELECT id, editKey FROM cars').all()) {
+  if (!/^[0-9a-f]{64}$/.test(car.editKey)) {
+    db.prepare('UPDATE cars SET editKey = ? WHERE id = ?').run(hashKey(car.editKey), car.id);
+  }
+}
+
 // 列の名前。INSERT や UPDATE の文はこの一覧から組み立てる
 const CAR_COLUMNS = [
   'ownerName', 'maker', 'model', 'katashiki', 'year', 'grade', 'color', 'engine',
-  'displacement', 'power', 'drive', 'transmission', 'mileage', 'sns', 'comment', 'showPrice',
+  'displacement', 'power', 'drive', 'transmission', 'mileage',
+  'instagram', 'x', 'youtube', 'tiktok', 'facebook', 'minkara', 'sns', 'comment', 'showPrice',
 ];
 const CUSTOM_COLUMNS = [
   'category', 'partName', 'brand', 'partNumber', 'spec', 'installedOn', 'price', 'shop', 'memo',

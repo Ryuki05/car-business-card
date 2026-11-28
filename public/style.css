@@ -81,6 +81,55 @@ h1 { font-family: var(--heavy); }   /* 小さい見出しは、読みやすい�
   letter-spacing: .2em;
 }
 
+/* ===== 上のバーとハンバーガーメニュー ===== */
+.topbar {
+  position: sticky;                /* スクロールしても上に残る */
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 860px;
+  min-height: 64px;
+  margin: 0 auto 12px;
+  padding: 8px 0;
+  background: var(--bg);
+  border-bottom: 2px solid var(--red);
+}
+.topbar .brand { color: #fff; font-family: var(--heavy); font-style: italic; font-size: 1.4rem; text-decoration: none; text-shadow: 2px 2px 0 var(--red); }
+.menu-button { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #353841; border-color: #646976; }
+/* 3本線 */
+.menu-button .bars {
+  width: 22px;
+  height: 16px;
+  background: linear-gradient(#fff 0 3px, transparent 3px 6.5px, #fff 6.5px 9.5px, transparent 9.5px 13px, #fff 13px);
+}
+.menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(300px, 100%);
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .6);
+}
+.menu a { display: block; padding: 14px 18px; border-left: 4px solid transparent; color: #fff; font-weight: 700; text-decoration: none; }
+.menu a:hover, .menu a:focus-visible { background: var(--field); }
+.menu a[aria-current="page"] { border-left-color: var(--red); color: var(--yellow); }
+
+/* 個人情報の注意 */
+.privacy { border-color: var(--yellow); }
+.privacy ul { margin: 0; padding-left: 1.3em; }
+
+/* SNSのボタン */
+.sns-links { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 14px 0; }
+.sns-links:empty { display: none; }
+
 /* ===== 箱と見出し ===== */
 .card {
   margin-bottom: 20px;
@@ -209,8 +258,6 @@ button:disabled { opacity: .5; cursor: wait; }
 .my-cars span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
 
 /* ===== 公開ページ ===== */
-.brandbar { margin: 18px 0; }
-.brandbar a { color: #fff; font-family: var(--heavy); font-style: italic; font-size: 1.5rem; text-decoration: none; text-shadow: 2px 2px 0 var(--red); }
 
 .owner-box { border: 2px dashed var(--yellow); }
 .owner-box p { margin-top: 0; }
@@ -271,6 +318,21 @@ h4 { margin: 0 0 8px; font-size: 1.15rem; }
 .qr { display: block; width: min(240px, 100%); margin: 0 auto 18px; border: 6px solid #fff; border-radius: 4px; }
 .share .notice { text-align: left; }
 .footer { margin-top: 28px; text-align: center; font-weight: 700; }
+
+/* ===== 注意事項の画面（PDFのダウンロード前） ===== */
+dialog {
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100% - 24px);   /* 低い画面では中をスクロールする */
+  padding: 24px;
+  border: 2px solid var(--yellow);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+}
+dialog::backdrop { background: rgba(0, 0, 0, .75); }   /* 後ろの画面を暗くする */
+dialog ul { margin: 0; padding-left: 1.3em; }
+dialog li { margin-bottom: 8px; }
+dialog button:disabled { cursor: not-allowed; }
 
 /* ===== 名刺（91mm × 55mm） ===== */
 .preview { overflow-x: auto; margin: 12px 0 16px; }
@@ -336,7 +398,7 @@ h4 { margin: 0 0 8px; font-size: 1.15rem; }
 @media print {
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { min-height: 0; padding: 0; background: #fff; }
-  main { display: none; }                      /* 画面の内容は印刷しない */
+  main, .topbar { display: none; }             /* 画面の内容は印刷しない */
   .sheet {
     display: grid;
     grid-template-columns: 91mm 91mm;          /* 横に2枚 × 縦に5段 */

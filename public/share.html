@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>紹介用QRコード｜カー名刺</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="topbar" class="topbar"></header>
+<main>
+<p id="loading">読み込んでいます…</p>
+
+<div id="page" hidden>
+<section class="card share">
+<h2>紹介用QRコード</h2>
+<p class="car-name" id="carName"></p>
+<p>このQRコードを読み取ってもらうと、愛車のプロフィールが開きます。</p>
+<img id="qr" class="qr" alt="プロフィールのQRコード">
+<div class="copy-row">
+<input id="shareUrl" readonly aria-label="プロフィールのリンク">
+<button type="button" id="copy">リンクをコピー</button>
+</div>
+<p id="localWarning" class="notice" hidden>今は、このパソコンの中だけで使う設定です。スマホから読み取るには、README の「スマホで QRコードを読む」を設定してください。</p>
+</section>
+</div>
+</main>
+
+<script src="/common.js"></script>
+<script src="/share.js"></script>
+</body>
+</html>
