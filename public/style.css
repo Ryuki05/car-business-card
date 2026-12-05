@@ -406,3 +406,14 @@ dialog button:disabled { cursor: not-allowed; }
   }
   .sheet .meishi { outline: 0.2mm dashed #9CA3AF; }   /* 切り取り線 */
 }
+
+/* ===== ログイン中の表示 ===== */
+.account-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.account-box p { margin: 0; }
+
+/* ===== 管理画面の表 ===== */
+.table-wrap { overflow-x: auto; }   /* スマホでは表を横にずらして見る */
+.admin-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.admin-table th, .admin-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+.admin-table th { color: var(--muted); white-space: nowrap; }
+.admin-table .actions { display: flex; flex-wrap: wrap; gap: 6px; }

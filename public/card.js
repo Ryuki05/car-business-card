@@ -71,11 +71,18 @@ function showSns(car) {
     .join('');
 }
 
-// このブラウザに編集キーがあれば、本人用の欄を出す
+// 自分の車なら、本人用の欄を出す
 async function showOwnerBox(slug) {
-  const mine = loadMyCars().find((c) => c.slug === slug);
-  const { canEdit } = await api('/api/info');
+  const mine = (await myCars()).find((c) => c.slug === slug);
+  const { canEdit, accounts } = await getInfo();
   if (!mine || !canEdit) return;
+  // 公開しているときは、ログインすればどのブラウザでも直せるので編集用URLはいらない
+  if (accounts) {
+    $('editLink').href = '/#edit=' + mine.slug;
+    $('editUrlBox').hidden = true;
+    $('ownerBox').hidden = false;
+    return;
+  }
   // # より後ろはサーバーに送られないので、編集キーがアクセス記録に残らない
   const editPath = '/#edit=' + mine.slug + '.' + mine.editKey;
   $('editLink').href = editPath;

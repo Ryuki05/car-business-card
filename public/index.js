@@ -101,7 +101,7 @@ async function shrinkPhoto(file) {
 // 写真1枚ぶんの処理。新しい写真があれば送り、「消す」にチェックがあれば消す
 async function savePhoto(url, fileInput, deleteCheck) {
   const file = fileInput.files[0];
-  const headers = { 'X-Edit-Key': editing.editKey };
+  const headers = { 'X-Edit-Key': editing.editKey || '' };
   if (file) {
     const form = new FormData();
     form.append('photo', await shrinkPhoto(file), 'photo.jpg');
@@ -135,12 +135,13 @@ form.addEventListener('submit', async (e) => {
     const data = collect();
     const result = await api(editing ? '/api/cars/' + editing.slug : '/api/cars', {
       method: editing ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Edit-Key': editing ? editing.editKey : '' },
+      headers: { 'Content-Type': 'application/json', 'X-Edit-Key': editing?.editKey || '' },
       body: JSON.stringify(data),
     });
 
     editing = { slug: result.slug, editKey: editing ? editing.editKey : result.editKey };
-    saveMyCar({ ...editing, title: data.maker + ' ' + data.model });
+    // このパソコンで使うときは、編集キーをこのブラウザに覚えておく（公開しているときはアカウントで分かる）
+    if (!info.accounts) saveMyCar({ ...editing, title: data.maker + ' ' + data.model });
 
     // サーバーが返す順番は画面の順番と同じなので、番号を入れておく
     const boxes = [...customsArea.children];
@@ -174,9 +175,9 @@ form.addEventListener('submit', async (e) => {
 
 // 登録済みの車を入力欄に読み込む
 async function openEditor(target) {
-  const car = await api('/api/cars/' + target.slug + '/edit', { headers: { 'X-Edit-Key': target.editKey } });
+  const car = await api('/api/cars/' + target.slug + '/edit', { headers: { 'X-Edit-Key': target.editKey || '' } });
   editing = { slug: target.slug, editKey: target.editKey };
-  saveMyCar({ ...editing, title: car.maker + ' ' + car.model });
+  if (!info.accounts) saveMyCar({ ...editing, title: car.maker + ' ' + car.model });
 
   for (const el of form.querySelectorAll('[name]')) {
     if (el.type === 'checkbox') el.checked = Boolean(car[el.name]);
@@ -198,7 +199,7 @@ async function openEditor(target) {
 document.getElementById('deleteCar').addEventListener('click', async () => {
   if (!confirm('登録を消すと、QRコードを読んでも見られなくなります。元には戻せません。消しますか？')) return;
   try {
-    await api('/api/cars/' + editing.slug, { method: 'DELETE', headers: { 'X-Edit-Key': editing.editKey } });
+    await api('/api/cars/' + editing.slug, { method: 'DELETE', headers: { 'X-Edit-Key': editing.editKey || '' } });
     forgetMyCar(editing.slug);
     location.href = '/';
   } catch (error) {
@@ -207,8 +208,8 @@ document.getElementById('deleteCar').addEventListener('click', async () => {
 });
 
 // 「登録した車」の一覧
-function showMyCars() {
-  const cars = loadMyCars();
+async function showMyCars() {
+  const cars = await myCars();
   document.getElementById('myCarsCard').hidden = cars.length === 0;
   document.getElementById('myCars').innerHTML = cars.map((c) =>
     '<li><span>' + escapeHtml(c.title) + '</span>' +
@@ -220,7 +221,7 @@ function showMyCars() {
 document.getElementById('myCars').addEventListener('click', async (e) => {
   const slug = e.target.dataset.edit;
   if (!slug) return;
-  const target = loadMyCars().find((c) => c.slug === slug);
+  const target = (await myCars()).find((c) => c.slug === slug);
   try {
     notice.textContent = '';
     await openEditor(target);
@@ -232,13 +233,24 @@ document.getElementById('myCars').addEventListener('click', async (e) => {
 
 // ===== 最初の準備 =====
 
+// 公開しているかどうかなど（start で読み込む）
+let info = { canEdit: true, accounts: false, loginId: '' };
+
 async function start() {
+  info = await getInfo();
   categories = await api('/api/categories');
   showMyCars();
   renderMenu();
 
+  // 公開しているときは、ログインしているアカウントを出す
+  if (info.accounts) {
+    document.getElementById('accountName').textContent = info.loginId;
+    document.getElementById('accountBox').hidden = false;
+  }
+
   // 編集用URL（/#edit=車のID.編集キー）で開かれたら、その車を読み込む
-  const match = location.hash.match(/^#edit=([\w-]+)\.([\w-]+)$/);
+  // 公開しているときは編集キーがいらないので /#edit=車のID の形
+  const match = location.hash.match(/^#edit=([\w-]+)(?:\.([\w-]+))?$/);
   if (match) {
     history.replaceState(null, '', '/');        // アドレス欄から編集キーを消す
     await openEditor({ slug: match[1], editKey: match[2] });
@@ -246,6 +258,8 @@ async function start() {
     addCustom();                                // 最初から1件ぶん出しておく
   }
 }
+
+document.getElementById('logoutButton').addEventListener('click', logout);
 
 start().catch((error) => showNotice(error.message));
 

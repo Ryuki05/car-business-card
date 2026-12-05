@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ログイン｜カー名刺</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="topbar" class="topbar"></header>
+<main>
+<header class="masthead">
+<h1>カー名刺</h1>
+<p class="sub">愛車を登録・編集するには、ログインしてください。はじめての人はアカウントを作ってください。</p>
+</header>
+
+<p id="notice" class="notice" role="alert"></p>
+
+<form class="card" id="loginForm" novalidate>
+<h2>ログイン</h2>
+<div class="grid">
+<label>ログインID
+<input name="loginId" autocomplete="username" maxlength="20" autocapitalize="off">
+</label>
+<label>パスワード
+<input name="password" type="password" autocomplete="current-password" maxlength="100">
+</label>
+</div>
+<div class="button-row">
+<button type="submit">ログイン</button>
+</div>
+</form>
+
+<form class="card" id="signupForm" novalidate>
+<h2>アカウントを作る</h2>
+<ul class="small">
+<li>ログインIDは、半角の英小文字・数字・_ ・- で3〜20文字です。本名やメールアドレスは使わないでください。</li>
+<li>パスワードは8文字以上です。ほかのサイトと同じものは使わないでください。</li>
+<li>パスワードを忘れたときは、管理者に決め直してもらってください（メールでの再設定はありません）。</li>
+</ul>
+<div class="grid">
+<label>ログインID
+<input name="loginId" autocomplete="username" maxlength="20" autocapitalize="off" placeholder="例：s15_touge">
+</label>
+<label>パスワード
+<input name="password" type="password" autocomplete="new-password" maxlength="100">
+</label>
+<label>パスワード（確認）
+<input name="password2" type="password" autocomplete="new-password" maxlength="100">
+</label>
+</div>
+<div class="button-row">
+<button type="submit">アカウントを作る</button>
+</div>
+</form>
+</main>
+<script src="/common.js"></script>
+<script src="/login.js"></script>
+</body>
+</html>

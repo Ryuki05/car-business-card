@@ -15,7 +15,8 @@
 //    起動：docker compose up　→　http://localhost:3000
 //  ② Render で公開する（PUBLIC_MODE=1）
 //    入口は1つ。だれでも見られる
-//    登録・編集は ADMIN_PASSWORD を知っている人だけ（ブラウザがパスワードを聞いてくる）
+//    登録・編集は、アカウントを作ってログインした人だけ（/login）。自分の車だけ直せる
+//    管理者は /Caradmin から ADMIN_PASSWORD でログインして、全部のアカウントと車を管理する
 // =====================================================================
 const http = require('http');
 const fs = require('fs');
@@ -25,11 +26,20 @@ const db = require('./db');              // データベースの読み書き（
 const { makeQrSvg } = require('./qr');   // QRコードを作る部品（qr.js）
 const { makePdf } = require('./pdf');    // PDFを作る部品（pdf.js）
 const security = require('./security');  // 安全のための部品（security.js）
+const auth = require('./auth');          // アカウントとログインの部品（auth.js）
 
 // Render で公開しているときは true
 const PUBLIC_MODE = Boolean(process.env.PUBLIC_MODE);
-// 登録・編集用のパスワード。公開するときに使う。空なら公開中はだれも登録できない
+// 管理画面（/Caradmin）のログインIDとパスワード。パスワードが空なら管理画面には入れない
+const ADMIN_ID = process.env.ADMIN_ID || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const ADMIN_PATH = '/Caradmin';                  // 管理画面のアドレス（メニューには出さない）
+
+// ログインしている時間。アカウントは30日、管理者は2時間
+const USER_SESSION_SECONDS = 30 * 24 * 60 * 60;
+const ADMIN_SESSION_SECONDS = 2 * 60 * 60;
+const USER_COOKIE = 'cbc_session';
+const ADMIN_COOKIE = 'cbc_admin';
 
 const PORT = Number(process.env.PORT || 3000);            // 編集もできる入口
 const VIEW_PORT = Number(process.env.VIEW_PORT || PORT + 1);   // 見るだけの入口
@@ -232,10 +242,18 @@ class HttpError extends Error {
 
 // ===== 本人かどうかの確認 =========================================
 
-// 編集キーが合っている車だけを返す。違えばエラー
+// 本人の車だけを返す。違えばエラー
+//   公開しているとき … ログインしているアカウントの車か
+//   このパソコンで使うとき … 編集キーが合っているか
 async function requireOwner(req, slug) {
   const car = await db.findCar(slug);
   if (!car) throw new HttpError(404, 'この車は登録されていません');
+  if (PUBLIC_MODE) {
+    if (!req.user || Number(car.userId) !== req.user.userId) {
+      throw new HttpError(403, 'この車を直せるのは、登録したアカウントだけです');
+    }
+    return car;
+  }
   if (!security.isSameKey(req.headers['x-edit-key'] || '', car.editKey)) {
     throw new HttpError(403, '編集キーが違います');
   }
@@ -258,17 +276,144 @@ function baseUrl(req) {
   return APP_URL || 'http://' + req.headers.host;
 }
 
-// ===== 公開しているときの登録・編集用パスワード ======================
+// ===== ログイン =================================================
 
-// ブラウザが送ってくる「Authorization: Basic 〇〇」のパスワードが合っているか
-// 名前の欄は何でもよい。パスワードだけ確かめる
-function hasAdminPassword(req) {
-  if (!ADMIN_PASSWORD) return false;
-  const match = /^Basic\s+(.+)$/i.exec(req.headers.authorization || '');
-  if (!match) return false;
-  const decoded = Buffer.from(match[1], 'base64').toString('utf8');
-  const password = decoded.slice(decoded.indexOf(':') + 1);
-  return security.isSamePassword(password, ADMIN_PASSWORD);
+// Cookie の合言葉から、ログイン中のアカウント（または管理者）を調べる
+async function findLogin(req, cookieName, role) {
+  const token = auth.readCookie(req, cookieName);
+  if (!token) return undefined;
+  return db.findSession(auth.hashToken(token), role);
+}
+
+// ログインさせる。合言葉を作って DB に入れ、Cookie でブラウザに渡す
+async function startSession(res, userId, role) {
+  const seconds = role === 'admin' ? ADMIN_SESSION_SECONDS : USER_SESSION_SECONDS;
+  const { token, tokenHash } = auth.newToken();
+  await db.createSession(tokenHash, userId, role, new Date(Date.now() + seconds * 1000).toISOString());
+  const cookie = role === 'admin'
+    ? auth.makeCookie(ADMIN_COOKIE, token, { path: ADMIN_PATH, maxAge: seconds, secure: PUBLIC_MODE })
+    : auth.makeCookie(USER_COOKIE, token, { maxAge: seconds, secure: PUBLIC_MODE });
+  res.setHeader('Set-Cookie', cookie);
+}
+
+// ログアウトさせる。DB の印を消して、Cookie も消す
+async function endSession(req, res, role) {
+  const name = role === 'admin' ? ADMIN_COOKIE : USER_COOKIE;
+  const token = auth.readCookie(req, name);
+  if (token) await db.deleteSession(auth.hashToken(token));
+  res.setHeader('Set-Cookie', auth.makeCookie(name, '', {
+    path: role === 'admin' ? ADMIN_PATH : '/', maxAge: 0, secure: PUBLIC_MODE,
+  }));
+}
+
+// 送られてきたログインIDとパスワードを取り出す（IDは小文字にそろえる）
+async function readLoginForm(req) {
+  const data = await readJson(req);
+  return {
+    loginId: String(data?.loginId ?? '').trim().toLowerCase(),
+    password: String(data?.password ?? ''),
+  };
+}
+
+// アカウントを作る・ログイン・ログアウト（/api/auth/〇〇）
+async function handleAuth(req, res, pathname, ip) {
+  if (pathname === '/api/auth/logout') {
+    await endSession(req, res, 'user');
+    return sendJson(res, 200, { ok: true });
+  }
+  // 何度も試されないように、1分に10回まで
+  if (!security.checkRate('auth ' + ip, 10)) {
+    throw new HttpError(429, '短い時間に何度も試しています。1分ほど待ってください');
+  }
+  const { loginId, password } = await readLoginForm(req);
+
+  if (pathname === '/api/auth/signup') {
+    const problem = auth.checkLoginId(loginId) || auth.checkPassword(password);
+    if (problem) throw new HttpError(400, problem);
+    const userId = await db.createUser(loginId, await auth.hashPassword(password));
+    if (!userId) throw new HttpError(409, 'そのログインIDはもう使われています');
+    await startSession(res, userId, 'user');
+    return sendJson(res, 201, { loginId });
+  }
+
+  if (pathname === '/api/auth/login') {
+    const user = await db.findUserByLoginId(loginId);
+    // IDがなくても同じくらい時間をかけてから断る
+    const ok = await auth.verifyPassword(password, user ? user.passwordHash : auth.DUMMY_HASH);
+    if (!user || !ok) throw new HttpError(401, 'ログインIDかパスワードが違います');
+    await startSession(res, Number(user.id), 'user');
+    return sendJson(res, 200, { loginId });
+  }
+  throw new HttpError(404, 'そのURLはありません');
+}
+
+// ===== 管理画面（/Caradmin） ======================================
+
+async function handleAdmin(req, res, pathname, method, ip) {
+  // 画面とプログラム。ログインしていなくても開ける（中でログインの欄を出す）
+  if (method === 'GET' && (pathname === ADMIN_PATH || pathname === ADMIN_PATH + '/')) {
+    return sendFile(res, path.join(PUBLIC_DIR, 'caradmin.html'));
+  }
+  if (method === 'GET' && pathname === ADMIN_PATH + '/app.js') {
+    return sendFile(res, path.join(PUBLIC_DIR, 'caradmin.js'));
+  }
+
+  const api = pathname.slice((ADMIN_PATH + '/api').length);   // /login や /data の部分
+  if (!pathname.startsWith(ADMIN_PATH + '/api/')) throw new HttpError(404, 'そのURLはありません');
+
+  if (method === 'POST' && api === '/login') {
+    // 管理者のパスワードは特に大事なので、1分に5回まで
+    if (!security.checkRate('admin ' + ip, 5)) {
+      throw new HttpError(429, '短い時間に何度も試しています。1分ほど待ってください');
+    }
+    const { loginId, password } = await readLoginForm(req);
+    const ok = ADMIN_PASSWORD && loginId === ADMIN_ID.toLowerCase() &&
+               security.isSamePassword(password, ADMIN_PASSWORD);
+    if (!ok) throw new HttpError(401, 'ログインIDかパスワードが違います');
+    await startSession(res, 0, 'admin');
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (method === 'POST' && api === '/logout') {
+    await endSession(req, res, 'admin');
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ここから下は管理者としてログインしている人だけ
+  if (!(await findLogin(req, ADMIN_COOKIE, 'admin'))) throw new HttpError(401, 'ログインしてください');
+
+  // アカウントと車の一覧
+  if (method === 'GET' && api === '/data') {
+    return sendJson(res, 200, { users: await db.listUsers(), cars: await db.listAllCars() });
+  }
+
+  // 車を消す
+  const car = api.match(/^\/cars\/([\w-]+)$/);
+  if (car && method === 'DELETE') {
+    const found = await db.findCar(car[1]);
+    if (!found) throw new HttpError(404, 'この車は登録されていません');
+    for (const photo of await db.deleteCar(found.id)) await removePhotoFile(photo);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // アカウントを消す（そのアカウントの車も全部消える）
+  const user = api.match(/^\/users\/(\d+)$/);
+  if (user && method === 'DELETE') {
+    for (const photo of await db.deleteUser(Number(user[1]))) await removePhotoFile(photo);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // パスワードを決め直す（パスワードを忘れた人のため。メールは使わない）
+  const reset = api.match(/^\/users\/(\d+)\/password$/);
+  if (reset && method === 'POST') {
+    const { password } = await readLoginForm(req);
+    const problem = auth.checkPassword(password);
+    if (problem) throw new HttpError(400, problem);
+    await db.setUserPassword(Number(reset[1]), await auth.hashPassword(password));
+    return sendJson(res, 200, { ok: true });
+  }
+
+  throw new HttpError(404, 'そのURLはありません');
 }
 
 // アクセスしてきた相手の IP。Render では間にサーバーが入るので、元の IP は x-forwarded-for にある
@@ -350,7 +495,7 @@ function pdfName(car) {
 // ===== URL ごとの処理 =============================================
 
 // canEdit は、編集もできる入口（3000番）から来たら true
-// 公開しているときは、登録・編集用のパスワードが合っていたら true
+// 公開しているときは、アカウントでログインしていたら true
 async function handle(req, res, canEdit) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
@@ -362,29 +507,41 @@ async function handle(req, res, canEdit) {
   if (!allowed) throw new HttpError(403, 'このアドレスからは開けません');
 
   const ip = clientIp(req);
-  if (PUBLIC_MODE) {
-    // パスワードを何度も試されないように、間違いは1分に10回まで
-    const sent = Boolean(req.headers.authorization);
-    canEdit = hasAdminPassword(req);
-    if (sent && !canEdit && !security.checkRate('login ' + ip, 10)) {
-      throw new HttpError(429, 'パスワードの間違いが多すぎます。1分ほど待ってください');
-    }
-  }
-
   const isRead = method === 'GET';
   if (!isRead) {
-    // 見るだけの入口では、登録・変更・削除はできない
-    if (!canEdit) throw new HttpError(403, PUBLIC_MODE ? '登録や編集にはパスワードが必要です' : '登録や編集は、アプリを動かしているパソコンで行ってください');
     if (!security.isSameOrigin(req, PUBLIC_MODE ? APP_URL : '')) throw new HttpError(403, '別のサイトからの操作はできません');
-  }
-  // 変更は1分に300回まで、PDF は1分に10回まで
-  if (!isRead && !security.checkRate('write ' + ip, 300)) {
-    throw new HttpError(429, '操作が多すぎます。1分ほど待ってください');
+    // 変更は1分に300回まで、PDF は1分に10回まで
+    if (!security.checkRate('write ' + ip, 300)) throw new HttpError(429, '操作が多すぎます。1分ほど待ってください');
   }
 
-  // 画面が「ここで編集できるか」を知るため
+  if (PUBLIC_MODE) {
+    // 管理画面
+    if (pathname === ADMIN_PATH || pathname.startsWith(ADMIN_PATH + '/')) {
+      return handleAdmin(req, res, pathname, method, ip);
+    }
+    // アカウントを作る・ログイン・ログアウト
+    if (method === 'POST' && pathname.startsWith('/api/auth/')) {
+      return handleAuth(req, res, pathname, ip);
+    }
+    // ログインしているアカウント。していなければ見るだけ
+    req.user = await findLogin(req, USER_COOKIE, 'user');
+    canEdit = Boolean(req.user);
+  }
+
+  // 登録・変更・削除は、編集できる人だけ
+  if (!isRead && !canEdit) {
+    throw new HttpError(403, PUBLIC_MODE ? 'ログインしてください' : '登録や編集は、アプリを動かしているパソコンで行ってください');
+  }
+
+  // 画面が「ここで編集できるか」「アカウントを使うか」を知るため
   if (isRead && pathname === '/api/info') {
-    return sendJson(res, 200, { canEdit });
+    return sendJson(res, 200, { canEdit, accounts: PUBLIC_MODE, loginId: req.user ? req.user.loginId : '' });
+  }
+
+  // ログインしているアカウントの車の一覧
+  if (isRead && pathname === '/api/my/cars' && PUBLIC_MODE) {
+    if (!req.user) throw new HttpError(401, 'ログインしてください');
+    return sendJson(res, 200, await db.listCarsOfUser(req.user.userId));
   }
 
   // 画面の選択肢に使うカテゴリの一覧
@@ -400,7 +557,7 @@ async function handle(req, res, canEdit) {
     // 番号を 1, 2, 3 にすると他の人の車が当てられるので、ランダムな文字にする
     const slug = crypto.randomBytes(9).toString('base64url');
     const editKey = crypto.randomBytes(24).toString('base64url');
-    await db.createCar(slug, security.hashKey(editKey), checked.car, checked.customs);
+    await db.createCar(slug, security.hashKey(editKey), checked.car, checked.customs, req.user ? req.user.userId : 0);
 
     const car = await db.findCar(slug);
     return sendJson(res, 201, { slug, editKey, customs: await db.listCustoms(car.id) });
@@ -528,16 +685,20 @@ async function handle(req, res, canEdit) {
     return sendFile(res, path.join(PUBLIC_DIR, files[page[1]] || 'card.html'));
   }
 
+  // ログイン画面（公開しているときだけ）
+  if (pathname === '/login' && PUBLIC_MODE) return sendFile(res, path.join(PUBLIC_DIR, 'login.html'));
+
   // それ以外は public フォルダの中のファイル（英数字の名前だけ許可する）
   const name = pathname === '/' ? 'index.html' : pathname.slice(1);
   if (!/^[\w-]+\.(html|css|js)$/.test(name)) throw new HttpError(404, 'そのURLはありません');
+  // 管理画面のファイルは /Caradmin からだけ開ける
+  if (name.startsWith('caradmin')) throw new HttpError(404, 'そのURLはありません');
   // 見るだけの入口では、登録・編集の画面を出さない
   if (!canEdit && name === 'index.html') {
     if (PUBLIC_MODE) {
-      // ブラウザにパスワードの入力画面を出してもらう
-      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="car-business-card", charset="UTF-8"',
-                           'Content-Type': MIME['.html'] });
-      return res.end('<h1>登録・編集にはパスワードが必要です</h1>');
+      // ログインしていなければ、ログイン画面に移る
+      res.writeHead(302, { Location: '/login' });
+      return res.end();
     }
     throw new HttpError(403, '登録や編集は、アプリを動かしているパソコンで行ってください');
   }
@@ -580,7 +741,7 @@ db.ready.then(() => {
     // Render は外から来た接続を PORT 番に渡してくれる。全部の接続を受ける
     startServer(PORT, '0.0.0.0', false);
     console.log('公開モードで起動しました → ' + (APP_URL || 'port ' + PORT));
-    if (!ADMIN_PASSWORD) console.log('ADMIN_PASSWORD が未設定なので、だれも登録・編集できません');
+    if (!ADMIN_PASSWORD) console.log('ADMIN_PASSWORD が未設定なので、管理画面（' + ADMIN_PATH + '）には入れません');
     return;
   }
   startServer(PORT, ADMIN_HOST, true);

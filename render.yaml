@@ -9,9 +9,9 @@ services:
     plan: free
     region: singapore        # 日本から近いところ。Neon も同じシンガポールにする
     envVars:
-      - key: PUBLIC_MODE     # 公開モード。入口が1つになり、登録・編集はパスワードが必要になる
+      - key: PUBLIC_MODE     # 公開モード。入口が1つになり、登録・編集はアカウントでログインした人だけ
         value: "1"
-      - key: ADMIN_PASSWORD  # 登録・編集用のパスワード。Render の画面で入力する
+      - key: ADMIN_PASSWORD  # 管理画面（/Caradmin）のパスワード。Render の画面で入力する
         sync: false
       - key: DATABASE_URL    # Neon の接続文字列（postgresql://〜?sslmode=require）。Render の画面で入力する
         sync: false

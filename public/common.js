@@ -47,13 +47,38 @@ function forgetMyCar(slug) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(others));
 }
 
+// ===== アカウント（公開しているとき） =====
+
+// 「編集できるか」「アカウントを使うか」「ログインID」。何度も聞かないように覚えておく
+let infoCache;
+function getInfo() {
+  infoCache ||= api('/api/info').catch(() => ({ canEdit: false, accounts: false, loginId: '' }));
+  return infoCache;
+}
+
+// 自分の車の一覧 [{ slug, title, editKey? }]
+//   公開しているとき … ログインしているアカウントの車をサーバーから読む
+//   このパソコンで使うとき … このブラウザに覚えている車
+async function myCars() {
+  const info = await getInfo();
+  if (!info.accounts) return loadMyCars();
+  if (!info.canEdit) return [];
+  const cars = await api('/api/my/cars').catch(() => []);
+  return cars.map((c) => ({ slug: c.slug, title: c.maker + ' ' + c.model }));
+}
+
+async function logout() {
+  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  location.href = '/login';
+}
+
 // ===== ハンバーガーメニュー =====
 
 // 上のバーを作る。slug は、メニューから開く車のID
 async function renderMenu(slug) {
-  // 編集できる入口かどうか。分からないときは「できない」にする
-  const { canEdit } = await api('/api/info').catch(() => ({ canEdit: false }));
-  const target = slug || loadMyCars()[0]?.slug;
+  // 編集できるかどうか。分からないときは「できない」にする
+  const { canEdit, accounts } = await getInfo();
+  const target = slug || (await myCars())[0]?.slug;
 
   const links = [];
   if (canEdit) links.push(['/', '登録・編集']);
@@ -66,6 +91,7 @@ async function renderMenu(slug) {
       [base + '/print', '名刺の印刷'],
     );
   }
+  if (accounts) links.push(canEdit ? ['#logout', 'ログアウト'] : ['/login', 'ログイン・アカウント作成']);
 
   const home = canEdit ? '/' : links[0]?.[0] || '#';
   const bar = document.getElementById('topbar');
@@ -89,6 +115,11 @@ function setMenu(open) {
 
 // ボタンで開け閉めする。メニューの外を押すか Esc キーでも閉じる
 document.addEventListener('click', (e) => {
+  if (e.target.closest('a[href="#logout"]')) {
+    e.preventDefault();
+    logout();
+    return;
+  }
   if (e.target.closest('.menu-button')) setMenu(document.getElementById('menu').hidden);
   else if (!e.target.closest('.menu')) setMenu(false);
 });
