@@ -40,9 +40,12 @@ function isAllowedHost(req, port, appUrl) {
 
 // 登録や削除は、このアプリの画面から送られたものだけ通す
 // Origin は「どのサイトから送ったか」をブラウザが自動で付ける印
-function isSameOrigin(req) {
+// 公開しているときは https の APP_URL から送られたものだけ通す
+function isSameOrigin(req, appUrl) {
   const origin = req.headers.origin;
-  return !origin || origin === 'http://' + req.headers.host;
+  if (!origin) return true;
+  if (appUrl) return origin === new URL(appUrl).origin;
+  return origin === 'http://' + req.headers.host;
 }
 
 // ---------- 回数の制限 ----------
@@ -71,6 +74,11 @@ function hashKey(key) {
 function isSameKey(key, hash) {
   // 比べる時間の差から中身を当てられないようにする
   return crypto.timingSafeEqual(Buffer.from(hashKey(key), 'hex'), Buffer.from(hash, 'hex'));
+}
+
+// 登録・編集用のパスワードを比べる。長さがちがっても、比べる時間で中身を当てられないようにする
+function isSamePassword(sent, password) {
+  return crypto.timingSafeEqual(Buffer.from(hashKey(sent), 'hex'), Buffer.from(hashKey(password), 'hex'));
 }
 
 // ---------- 個人情報 ----------
@@ -131,5 +139,5 @@ function cleanPng(buffer) {
 
 module.exports = {
   setSecurityHeaders, isAllowedHost, isSameOrigin, checkRate,
-  hashKey, isSameKey, findPersonalInfo, cleanJpeg, cleanPng,
+  hashKey, isSameKey, isSamePassword, findPersonalInfo, cleanJpeg, cleanPng,
 };

@@ -69,17 +69,17 @@ function rows(item, labels) {
 }
 
 // 写真を文字（base64）にして HTML の中に直接入れる
-function photoTag(uploadDir, fileName, className) {
-  if (!fileName) return '';
-  const file = path.join(uploadDir, path.basename(fileName));
-  if (!fs.existsSync(file)) return '';
-  const type = path.extname(file) === '.png' ? 'image/png' : 'image/jpeg';
-  const data = fs.readFileSync(file).toString('base64');
+// photos は「写真の名前 → 中身」の表。先に DB から読んでおく
+function photoTag(photos, fileName, className) {
+  const buffer = photos.get(fileName);
+  if (!buffer) return '';
+  const type = path.extname(fileName) === '.png' ? 'image/png' : 'image/jpeg';
+  const data = buffer.toString('base64');
   return '<img class="' + className + '" src="data:' + type + ';base64,' + data + '" alt="写真">';
 }
 
 // PDF用の HTML。car は公開してよい内容だけ（非公開の費用は入っていない）
-function reportHtml(car, categories, shareUrl, uploadDir) {
+function reportHtml(car, categories, shareUrl, photos) {
   // カスタムはカテゴリごとにまとめる
   let customs = '';
   for (const category of categories) {
@@ -90,7 +90,7 @@ function reportHtml(car, categories, shareUrl, uploadDir) {
       '<h4>' + escapeHtml(c.partName) + '</h4>' +
       '<table><tbody>' + rows(c, CUSTOM_LABELS) + '</tbody></table>' +
       (c.memo ? '<p class="memo">' + escapeHtml(c.memo) + '</p>' : '') +
-      photoTag(uploadDir, c.photo, 'part-photo') +
+      photoTag(photos, c.photo, 'part-photo') +
       '</article>'
     ).join('');
   }
@@ -119,7 +119,7 @@ function reportHtml(car, categories, shareUrl, uploadDir) {
   </div>
 </header>
 <p class="url">${escapeHtml(shareUrl)}</p>
-${photoTag(uploadDir, car.photo, 'car-photo')}
+${photoTag(photos, car.photo, 'car-photo')}
 ${car.comment ? '<p class="memo comment">' + escapeHtml(car.comment) + '</p>' : ''}
 <h2>車の仕様</h2>
 <table><tbody>${rows(car, SPEC_LABELS)}</tbody></table>
@@ -131,16 +131,23 @@ ${total > 0 ? '<p class="total">費用の合計：' + yen(total) + '</p>' : ''}
 </html>`;
 }
 
-async function makePdf(car, categories, shareUrl, uploadDir) {
+// loadPhoto は写真の名前を渡すと中身を返す関数（server.js から渡す）
+async function makePdf(car, categories, shareUrl, loadPhoto) {
   const browser = BROWSERS.find((file) => file && fs.existsSync(file));
   if (!browser) throw new Error('PDFを作るブラウザ（Chromium / Edge / Chrome）が見つかりません');
+
+  // 使う写真を先に全部読んでおく
+  const photos = new Map();
+  for (const name of [car.photo, ...car.customs.map((c) => c.photo)]) {
+    if (name && !photos.has(name)) photos.set(name, await loadPhoto(name));
+  }
 
   // 毎回ちがう名前のフォルダを作る（同時に押されても混ざらない）
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'car-pdf-'));
   try {
     const htmlFile = path.join(dir, 'report.html');
     const pdfFile = path.join(dir, 'report.pdf');
-    fs.writeFileSync(htmlFile, reportHtml(car, categories, shareUrl, uploadDir));
+    fs.writeFileSync(htmlFile, reportHtml(car, categories, shareUrl, photos));
 
     const args = [
       '--headless',                       // 画面を出さない
@@ -150,7 +157,8 @@ async function makePdf(car, categories, shareUrl, uploadDir) {
       '--print-to-pdf=' + pdfFile,
       pathToFileURL(htmlFile).href,
     ];
-    if (process.platform === 'linux') args.unshift('--no-sandbox');   // コンテナの中で動かすのに必要
+    // コンテナの中で動かすのに必要。Render の小さいサーバーでもメモリ不足で止まりにくくする
+    if (process.platform === 'linux') args.unshift('--no-sandbox', '--disable-dev-shm-usage');
 
     await run(browser, args, { timeout: 30000 });   // 30秒たっても終わらなければやめる
     return fs.readFileSync(pdfFile);

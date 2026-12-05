@@ -1,0 +1,25 @@
+# Render の設定（Blueprint）
+# Render の画面で「New → Blueprint」を選んで、この GitHub リポジトリを選ぶと
+# Webサービス（アプリ）とデータベース（PostgreSQL）が両方作られる
+services:
+  - type: web
+    name: car-business-card
+    runtime: docker          # Dockerfile から作る（PDF 用の Chromium が入る）
+    plan: free
+    region: singapore        # 日本から近いところ
+    envVars:
+      - key: PUBLIC_MODE     # 公開モード。入口が1つになり、登録・編集はパスワードが必要になる
+        value: "1"
+      - key: ADMIN_PASSWORD  # 登録・編集用のパスワード。作るときに Render の画面で入力する
+        sync: false
+      - key: DATABASE_URL    # 下のデータベースにつなぐアドレス。Render が自動で入れる
+        fromDatabase:
+          name: car-business-card-db
+          property: connectionString
+
+databases:
+  - name: car-business-card-db
+    plan: free
+    region: singapore        # アプリと同じ場所にする
+    databaseName: car_business_card
+    user: car_business_card

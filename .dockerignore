@@ -1,0 +1,8 @@
+# Render に送らないもの（パスワードや、手元のデータ）
+.env
+.git
+.vscode
+node_modules
+data.db
+uploads
+*.pdf

@@ -8,11 +8,14 @@
 //    ・直したり消したりできるのは「編集キー」を持っている本人だけ
 //    ・名前や住所などの個人情報は登録しない
 //
-//  入口（ポート）は2つ
+//  動かし方は2つ
+//  ① このパソコンで動かす（PUBLIC_MODE なし）
 //    3000番 … 登録・編集もできる。このパソコンからだけ開ける
 //    3001番 … 見るだけ。.env で許可すると、同じ Wi-Fi のスマホから開ける
-//
-//  起動：docker compose up　→　http://localhost:3000
+//    起動：docker compose up　→　http://localhost:3000
+//  ② Render で公開する（PUBLIC_MODE=1）
+//    入口は1つ。だれでも見られる
+//    登録・編集は ADMIN_PASSWORD を知っている人だけ（ブラウザがパスワードを聞いてくる）
 // =====================================================================
 const http = require('http');
 const fs = require('fs');
@@ -23,15 +26,21 @@ const { makeQrSvg } = require('./qr');   // QRコードを作る部品（qr.js�
 const { makePdf } = require('./pdf');    // PDFを作る部品（pdf.js）
 const security = require('./security');  // 安全のための部品（security.js）
 
+// Render で公開しているときは true
+const PUBLIC_MODE = Boolean(process.env.PUBLIC_MODE);
+// 登録・編集用のパスワード。公開するときに使う。空なら公開中はだれも登録できない
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+
 const PORT = Number(process.env.PORT || 3000);            // 編集もできる入口
 const VIEW_PORT = Number(process.env.VIEW_PORT || PORT + 1);   // 見るだけの入口
 // どこからの接続を受けるか。127.0.0.1 は「このパソコンの中だけ」
 const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
 const VIEW_HOST = process.env.VIEW_HOST || process.env.BIND_ADDR || '127.0.0.1';
-const APP_URL = (process.env.APP_URL || '').replace(/\/+$/, '');   // 最後の / は取っておく
+// Render は RENDER_EXTERNAL_URL（https://〇〇.onrender.com）を自動で入れてくれる
+const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');   // 最後の / は取っておく
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// 前の版で写真を置いていたフォルダ。今の写真は DB に入れるので、古い写真を読むときだけ使う
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });   // 写真の保存先。なければ作る
 
 const MAX_PHOTO = 5 * 1024 * 1024;   // 写真は1枚 5MB まで
 const MAX_JSON = 1024 * 1024;        // 文字のデータは 1MB まで
@@ -224,8 +233,8 @@ class HttpError extends Error {
 // ===== 本人かどうかの確認 =========================================
 
 // 編集キーが合っている車だけを返す。違えばエラー
-function requireOwner(req, slug) {
-  const car = db.findCar(slug);
+async function requireOwner(req, slug) {
+  const car = await db.findCar(slug);
   if (!car) throw new HttpError(404, 'この車は登録されていません');
   if (!security.isSameKey(req.headers['x-edit-key'] || '', car.editKey)) {
     throw new HttpError(403, '編集キーが違います');
@@ -234,9 +243,9 @@ function requireOwner(req, slug) {
 }
 
 // 見るだけの人に返すデータ。編集キーと、非公開の費用は取り除く
-function publicCard(car) {
+async function publicCard(car) {
   const { editKey, id, ...card } = car;
-  card.customs = db.listCustoms(car.id).map((c) => {
+  card.customs = (await db.listCustoms(car.id)).map((c) => {
     if (!car.showPrice) c.price = '';
     return c;
   });
@@ -247,6 +256,28 @@ function publicCard(car) {
 // スマホから読むときは localhost では開けないので、.env の APP_URL を使う
 function baseUrl(req) {
   return APP_URL || 'http://' + req.headers.host;
+}
+
+// ===== 公開しているときの登録・編集用パスワード ======================
+
+// ブラウザが送ってくる「Authorization: Basic 〇〇」のパスワードが合っているか
+// 名前の欄は何でもよい。パスワードだけ確かめる
+function hasAdminPassword(req) {
+  if (!ADMIN_PASSWORD) return false;
+  const match = /^Basic\s+(.+)$/i.exec(req.headers.authorization || '');
+  if (!match) return false;
+  const decoded = Buffer.from(match[1], 'base64').toString('utf8');
+  const password = decoded.slice(decoded.indexOf(':') + 1);
+  return security.isSamePassword(password, ADMIN_PASSWORD);
+}
+
+// アクセスしてきた相手の IP。Render では間にサーバーが入るので、元の IP は x-forwarded-for にある
+function clientIp(req) {
+  if (PUBLIC_MODE) {
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (forwarded) return forwarded;
+  }
+  return req.socket.remoteAddress;
 }
 
 // ページの種類と URL の後ろの部分
@@ -261,13 +292,23 @@ function imageType(buffer) {
   return null;
 }
 
-function removePhotoFile(fileName) {
+async function removePhotoFile(fileName) {
   if (!fileName) return;
-  // basename でファイル名だけにするので、uploads の外は消せない
+  await db.removePhotoData(fileName);
+  // 前の版の写真ならファイルも消す（basename でファイル名だけにするので、uploads の外は消せない）
   fs.rmSync(path.join(UPLOAD_DIR, path.basename(fileName)), { force: true });
 }
 
-// 送られてきた写真を uploads に保存して、ファイル名を返す
+// 写真の中身を読む。DB になければ前の版の uploads フォルダを見る
+async function loadPhoto(fileName) {
+  if (!fileName) return null;
+  const data = await db.loadPhotoData(fileName);
+  if (data) return data;
+  const file = path.join(UPLOAD_DIR, path.basename(fileName));
+  return fs.existsSync(file) ? fs.readFileSync(file) : null;
+}
+
+// 送られてきた写真を DB に保存して、名前を返す
 async function receivePhoto(req) {
   // フォームの区切りのぶん、写真の上限より少し大きめに受け取る
   const body = await readBuffer(req, MAX_PHOTO + 100 * 1024);
@@ -291,7 +332,7 @@ async function receivePhoto(req) {
 
   // 保存する名前はサーバーで決める（送られてきた名前は使わない）
   const fileName = Date.now() + '-' + crypto.randomBytes(4).toString('hex') + ext;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fileName), clean);
+  await db.savePhotoData(fileName, clean);
   return fileName;
 }
 
@@ -309,23 +350,34 @@ function pdfName(car) {
 // ===== URL ごとの処理 =============================================
 
 // canEdit は、編集もできる入口（3000番）から来たら true
+// 公開しているときは、登録・編集用のパスワードが合っていたら true
 async function handle(req, res, canEdit) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
   const method = req.method;
 
-  if (!security.isAllowedHost(req, canEdit ? PORT : VIEW_PORT, canEdit ? '' : APP_URL)) {
-    throw new HttpError(403, 'このアドレスからは開けません');
+  const allowed = PUBLIC_MODE
+    ? security.isAllowedHost(req, PORT, APP_URL)
+    : security.isAllowedHost(req, canEdit ? PORT : VIEW_PORT, canEdit ? '' : APP_URL);
+  if (!allowed) throw new HttpError(403, 'このアドレスからは開けません');
+
+  const ip = clientIp(req);
+  if (PUBLIC_MODE) {
+    // パスワードを何度も試されないように、間違いは1分に10回まで
+    const sent = Boolean(req.headers.authorization);
+    canEdit = hasAdminPassword(req);
+    if (sent && !canEdit && !security.checkRate('login ' + ip, 10)) {
+      throw new HttpError(429, 'パスワードの間違いが多すぎます。1分ほど待ってください');
+    }
   }
 
   const isRead = method === 'GET';
   if (!isRead) {
     // 見るだけの入口では、登録・変更・削除はできない
-    if (!canEdit) throw new HttpError(403, '登録や編集は、アプリを動かしているパソコンで行ってください');
-    if (!security.isSameOrigin(req)) throw new HttpError(403, '別のサイトからの操作はできません');
+    if (!canEdit) throw new HttpError(403, PUBLIC_MODE ? '登録や編集にはパスワードが必要です' : '登録や編集は、アプリを動かしているパソコンで行ってください');
+    if (!security.isSameOrigin(req, PUBLIC_MODE ? APP_URL : '')) throw new HttpError(403, '別のサイトからの操作はできません');
   }
   // 変更は1分に300回まで、PDF は1分に10回まで
-  const ip = req.socket.remoteAddress;
   if (!isRead && !security.checkRate('write ' + ip, 300)) {
     throw new HttpError(429, '操作が多すぎます。1分ほど待ってください');
   }
@@ -348,10 +400,10 @@ async function handle(req, res, canEdit) {
     // 番号を 1, 2, 3 にすると他の人の車が当てられるので、ランダムな文字にする
     const slug = crypto.randomBytes(9).toString('base64url');
     const editKey = crypto.randomBytes(24).toString('base64url');
-    db.createCar(slug, security.hashKey(editKey), checked.car, checked.customs);
+    await db.createCar(slug, security.hashKey(editKey), checked.car, checked.customs);
 
-    const car = db.findCar(slug);
-    return sendJson(res, 201, { slug, editKey, customs: db.listCustoms(car.id) });
+    const car = await db.findCar(slug);
+    return sendJson(res, 201, { slug, editKey, customs: await db.listCustoms(car.id) });
   }
 
   // /api/cars/〇〇 の形（〇〇は車のID）
@@ -359,36 +411,36 @@ async function handle(req, res, canEdit) {
 
   // 内容を見る（だれでも）
   if (m && method === 'GET') {
-    const car = db.findCar(m[1]);
+    const car = await db.findCar(m[1]);
     if (!car) throw new HttpError(404, 'この車は登録されていません');
-    return sendJson(res, 200, { ...publicCard(car), shareUrl: baseUrl(req) + '/card/' + car.slug });
+    return sendJson(res, 200, { ...(await publicCard(car)), shareUrl: baseUrl(req) + '/card/' + car.slug });
   }
 
   // 編集画面に読み込む（本人だけ。非公開の費用も返す）
   const own = pathname.match(/^\/api\/cars\/([\w-]+)\/edit$/);
   if (own && method === 'GET' && canEdit) {
-    const car = requireOwner(req, own[1]);
+    const car = await requireOwner(req, own[1]);
     const { editKey, id, ...data } = car;
-    return sendJson(res, 200, { ...data, customs: db.listCustoms(car.id) });
+    return sendJson(res, 200, { ...data, customs: await db.listCustoms(car.id) });
   }
 
   // 内容を直す（本人だけ）
   if (m && method === 'PUT') {
-    requireOwner(req, m[1]);                          // 受け取る前に本人か確かめる
+    await requireOwner(req, m[1]);                    // 受け取る前に本人か確かめる
     const checked = checkCard(await readJson(req));
     if (checked.error) throw new HttpError(400, checked.error);
-    const car = requireOwner(req, m[1]);              // 受け取っている間に消されていないか、もう一度確かめる
+    const car = await requireOwner(req, m[1]);        // 受け取っている間に消されていないか、もう一度確かめる
 
-    const removed = db.updateCar(car.id, checked.car, checked.customs);
-    removed.forEach(removePhotoFile);                 // 消したカスタムの写真も消す
-    return sendJson(res, 200, { slug: car.slug, customs: db.listCustoms(car.id) });
+    const removed = await db.updateCar(car.id, checked.car, checked.customs);
+    for (const photo of removed) await removePhotoFile(photo);   // 消したカスタムの写真も消す
+    return sendJson(res, 200, { slug: car.slug, customs: await db.listCustoms(car.id) });
   }
 
   // 登録を消す（本人だけ）
   if (m && method === 'DELETE') {
-    const car = requireOwner(req, m[1]);
-    const photos = db.deleteCar(car.id);
-    photos.forEach(removePhotoFile);
+    const car = await requireOwner(req, m[1]);
+    const photos = await db.deleteCar(car.id);
+    for (const photo of photos) await removePhotoFile(photo);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -397,17 +449,17 @@ async function handle(req, res, canEdit) {
   //   /api/cars/〇〇/customs/12/photo     … 12番のカスタムの写真
   const p = pathname.match(/^\/api\/cars\/([\w-]+)(?:\/customs\/(\d+))?\/photo$/);
   if (p && (method === 'POST' || method === 'DELETE')) {
-    requireOwner(req, p[1]);
+    await requireOwner(req, p[1]);
     const customId = p[2] ? Number(p[2]) : null;
     const fileName = method === 'POST' ? await receivePhoto(req) : '';
 
     try {
-      const car = requireOwner(req, p[1]);
-      const old = db.setPhoto(car.id, customId, fileName);
+      const car = await requireOwner(req, p[1]);
+      const old = await db.setPhoto(car.id, customId, fileName);
       if (old === null) throw new HttpError(404, 'そのカスタムはありません');
-      removePhotoFile(old);                           // 差し替える前の写真を消す
+      await removePhotoFile(old);                     // 差し替える前の写真を消す
     } catch (error) {
-      removePhotoFile(fileName);                      // 登録できなかった写真は残さない
+      await removePhotoFile(fileName);                // 登録できなかった写真は残さない
       throw error;
     }
     return sendJson(res, 200, { ok: true, photo: fileName });
@@ -416,7 +468,7 @@ async function handle(req, res, canEdit) {
   // プロフィールを PDF でダウンロード（/pdf/〇〇.pdf）
   const pdfMatch = pathname.match(/^\/pdf\/([\w-]+)\.pdf$/);
   if (pdfMatch && method === 'GET') {
-    const car = db.findCar(pdfMatch[1]);
+    const car = await db.findCar(pdfMatch[1]);
     if (!car) throw new HttpError(404, 'この車は登録されていません');
     // ブラウザを動かすのは重いので、同時に作るのは2つまで
     if (!security.checkRate('pdf ' + ip, 10)) {
@@ -427,8 +479,8 @@ async function handle(req, res, canEdit) {
     pdfRunning++;
     try {
       // 公開ページと同じ内容を使う（非公開の費用は PDF にも載らない）
-      const data = publicCard({ ...car });
-      const pdf = await makePdf(data, CATEGORIES, baseUrl(req) + '/card/' + car.slug, UPLOAD_DIR);
+      const data = await publicCard({ ...car });
+      const pdf = await makePdf(data, CATEGORIES, baseUrl(req) + '/card/' + car.slug, loadPhoto);
       // 日本語のファイル名は、そのまま書けないので encodeURIComponent で包む
       res.writeHead(200, {
         'Content-Type': 'application/pdf',
@@ -447,7 +499,7 @@ async function handle(req, res, canEdit) {
   // QRコードの画像（/qr/〇〇.svg はプロフィール、?page=pdf は PDF のページ）
   const qr = pathname.match(/^\/qr\/([\w-]+)\.svg$/);
   if (qr && method === 'GET') {
-    if (!db.findCar(qr[1])) throw new HttpError(404, 'この車は登録されていません');
+    if (!(await db.findCar(qr[1]))) throw new HttpError(404, 'この車は登録されていません');
     const suffix = PAGES[url.searchParams.get('page') || 'profile'];
     if (suffix === undefined) throw new HttpError(404, 'そのページはありません');
     res.writeHead(200, { 'Content-Type': MIME['.svg'] });
@@ -458,7 +510,12 @@ async function handle(req, res, canEdit) {
 
   // アップロードされた写真を返す
   const up = pathname.match(/^\/uploads\/([\w-]+\.(?:jpg|png))$/);
-  if (up) return sendFile(res, path.join(UPLOAD_DIR, up[1]));
+  if (up) {
+    const data = await loadPhoto(up[1]);
+    if (!data) throw new HttpError(404, '写真がありません');
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(up[1])] });
+    return res.end(data);
+  }
 
   // 車ごとのページ。どの車でも同じ HTML を返して、中身は画面側で読み込む
   //   /card/〇〇        プロフィール
@@ -476,6 +533,12 @@ async function handle(req, res, canEdit) {
   if (!/^[\w-]+\.(html|css|js)$/.test(name)) throw new HttpError(404, 'そのURLはありません');
   // 見るだけの入口では、登録・編集の画面を出さない
   if (!canEdit && name === 'index.html') {
+    if (PUBLIC_MODE) {
+      // ブラウザにパスワードの入力画面を出してもらう
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="car-business-card", charset="UTF-8"',
+                           'Content-Type': MIME['.html'] });
+      return res.end('<h1>登録・編集にはパスワードが必要です</h1>');
+    }
     throw new HttpError(403, '登録や編集は、アプリを動かしているパソコンで行ってください');
   }
   return sendFile(res, path.join(PUBLIC_DIR, name));
@@ -510,8 +573,22 @@ function startServer(port, host, canEdit) {
   return server;
 }
 
-startServer(PORT, ADMIN_HOST, true);
-startServer(VIEW_PORT, VIEW_HOST, false);
-console.log('カー名刺を起動しました → http://localhost:' + PORT);
-console.log('見るだけの入口 → http://localhost:' + VIEW_PORT);
-console.log('QRコードのアドレス：' + (APP_URL || '（APP_URL が未設定なので、開いたときのアドレス）'));
+// DB の準備ができてから受付を始める（つながらなければ止める）
+db.ready.then(() => {
+  console.log('データベース：' + (db.usePg ? 'PostgreSQL' : 'SQLite（data.db）'));
+  if (PUBLIC_MODE) {
+    // Render は外から来た接続を PORT 番に渡してくれる。全部の接続を受ける
+    startServer(PORT, '0.0.0.0', false);
+    console.log('公開モードで起動しました → ' + (APP_URL || 'port ' + PORT));
+    if (!ADMIN_PASSWORD) console.log('ADMIN_PASSWORD が未設定なので、だれも登録・編集できません');
+    return;
+  }
+  startServer(PORT, ADMIN_HOST, true);
+  startServer(VIEW_PORT, VIEW_HOST, false);
+  console.log('カー名刺を起動しました → http://localhost:' + PORT);
+  console.log('見るだけの入口 → http://localhost:' + VIEW_PORT);
+  console.log('QRコードのアドレス：' + (APP_URL || '（APP_URL が未設定なので、開いたときのアドレス）'));
+}).catch((error) => {
+  console.error('データベースを準備できませんでした', error);
+  process.exit(1);
+});
