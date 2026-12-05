@@ -48,6 +48,8 @@ const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
 const VIEW_HOST = process.env.VIEW_HOST || process.env.BIND_ADDR || '127.0.0.1';
 // Render は RENDER_EXTERNAL_URL（https://〇〇.onrender.com）を自動で入れてくれる
 const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');   // 最後の / は取っておく
+// https のときだけ Cookie に Secure を付ける（このパソコンの http://localhost でもログインできるように）
+const SECURE_COOKIE = APP_URL.startsWith('https://');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 // 前の版で写真を置いていたフォルダ。今の写真は DB に入れるので、古い写真を読むときだけ使う
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
@@ -291,8 +293,8 @@ async function startSession(res, userId, role) {
   const { token, tokenHash } = auth.newToken();
   await db.createSession(tokenHash, userId, role, new Date(Date.now() + seconds * 1000).toISOString());
   const cookie = role === 'admin'
-    ? auth.makeCookie(ADMIN_COOKIE, token, { path: ADMIN_PATH, maxAge: seconds, secure: PUBLIC_MODE })
-    : auth.makeCookie(USER_COOKIE, token, { maxAge: seconds, secure: PUBLIC_MODE });
+    ? auth.makeCookie(ADMIN_COOKIE, token, { path: ADMIN_PATH, maxAge: seconds, secure: SECURE_COOKIE })
+    : auth.makeCookie(USER_COOKIE, token, { maxAge: seconds, secure: SECURE_COOKIE });
   res.setHeader('Set-Cookie', cookie);
 }
 
@@ -302,7 +304,7 @@ async function endSession(req, res, role) {
   const token = auth.readCookie(req, name);
   if (token) await db.deleteSession(auth.hashToken(token));
   res.setHeader('Set-Cookie', auth.makeCookie(name, '', {
-    path: role === 'admin' ? ADMIN_PATH : '/', maxAge: 0, secure: PUBLIC_MODE,
+    path: role === 'admin' ? ADMIN_PATH : '/', maxAge: 0, secure: SECURE_COOKIE,
   }));
 }
 
@@ -740,7 +742,8 @@ db.ready.then(() => {
   if (PUBLIC_MODE) {
     // Render は外から来た接続を PORT 番に渡してくれる。全部の接続を受ける
     startServer(PORT, '0.0.0.0', false);
-    console.log('公開モードで起動しました → ' + (APP_URL || 'port ' + PORT));
+    console.log('カー名刺を起動しました（アカウントを使うモード） → ' + (APP_URL || 'http://localhost:' + PORT));
+    console.log('管理画面 → ' + (APP_URL || 'http://localhost:' + PORT) + ADMIN_PATH);
     if (!ADMIN_PASSWORD) console.log('ADMIN_PASSWORD が未設定なので、管理画面（' + ADMIN_PATH + '）には入れません');
     return;
   }

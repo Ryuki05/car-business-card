@@ -3,17 +3,19 @@ services:
     build: .                  # Dockerfile からコンテナの元（イメージ）を作る
     ports:
       # 左側がパソコンの番号、右側がコンテナの番号
-      - '127.0.0.1:3000:3000'                      # 登録・編集用。このパソコンからだけ開ける
-      - '${BIND_ADDR:-127.0.0.1}:3001:3001'        # 見るだけ用。.env で許可するとスマホから開ける
+      # 初めはこのパソコンからだけ開ける。.env の BIND_ADDR で許可すると同じ Wi-Fi のスマホから開ける
+      - '${BIND_ADDR:-127.0.0.1}:3000:3000'
     volumes:
-      - .:/app                # このフォルダをコンテナの中から使う（data.db と写真が手元に残る）
+      - .:/app                # このフォルダをコンテナの中から使う（data.db が手元に残る）
     working_dir: /app
     command: node --experimental-sqlite server.js
-    env_file: .env            # .env に書いた設定をアプリに渡す
+    env_file:
+      - path: .env            # .env に書いた設定をアプリに渡す（なくても起動できる）
+        required: false
     environment:
-      # コンテナの中では全部の接続を受ける。外に出す範囲は上の ports で決めている
-      ADMIN_HOST: 0.0.0.0
-      VIEW_HOST: 0.0.0.0
+      # アカウントを使うモード。/login でアカウントを作り、/Caradmin が管理画面になる
+      # データベースは DATABASE_URL を書かなければ、このフォルダの data.db（SQLite）
+      PUBLIC_MODE: '1'
     # 安全のための設定
     user: node                # 管理者ではないユーザーで動かす
     cap_drop:
