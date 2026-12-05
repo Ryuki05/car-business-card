@@ -57,13 +57,14 @@ node --experimental-sqlite server.js
 ## Render で公開する
 
 自分のパソコンで動かすほかに、Render（インターネット上のサーバー）でも動かせます。
-データベースは Render の PostgreSQL を使います。写真もデータベースに入れます（Render はファイルを置いても再起動で消えるため）。
+データベースは Neon の PostgreSQL を使います。写真もデータベースに入れます（Render はファイルを置いても再起動で消えるため）。
 
-1. GitHub にこのリポジトリを push する（`.env` や `data.db` は上がらない）
-2. Render の画面で「New」→「Blueprint」を選び、このリポジトリを選ぶ
-3. `render.yaml` の内容で、アプリ（car-business-card）とデータベース（car-business-card-db）が作られる
-4. `ADMIN_PASSWORD`（登録・編集用のパスワード）を聞かれるので、長いものを入れる
-5. できあがった `https://〇〇.onrender.com` を開く
+1. Neon でプロジェクトを作る（リージョンはシンガポール。Object storage は使わない）
+2. Neon の「Connect」で接続文字列をコピーする（最後の `&channel_binding=require` は消す）
+3. GitHub にこのリポジトリを push する（`.env` や `data.db` は上がらない）
+4. Render の画面で「New」→「Blueprint」を選び、このリポジトリを選ぶ
+5. `ADMIN_PASSWORD`（登録・編集用のパスワード）と `DATABASE_URL`（2 の接続文字列）を入れる
+6. できあがった `https://〇〇.onrender.com` を開く
 
 | 開く人 | できること |
 |---|---|
@@ -72,7 +73,7 @@ node --experimental-sqlite server.js
 
 - 編集キーも今までどおり必要です。パスワードを知っていても、他の人の車は直せません。
 - 無料プランは、しばらく使わないと止まります。次に開くと起動するまで1分ほどかかります。
-- 無料の PostgreSQL は、作ってから一定期間で使えなくなります（Render の画面で期限を確認してください）。
+- Neon の無料プランは、使わないとデータベースが止まります。次に開くと数秒待たされます。
 - 無料プランはメモリが少ないので、PDF 作成が失敗することがあります。
 
 ## 入口は2つ（このパソコンで動かすとき）
