@@ -835,8 +835,8 @@ async function handle(req, res, canEdit) {
     // （QRコードは他人に共有されるため、オーナーのセッションを継続すべきでない）
     if (page[1] === 'qr') {
       res.setHeader('Set-Cookie', [
-        ADMIN_SESSION_NAME + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
-        USER_SESSION_NAME + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+        auth.makeCookie(ADMIN_COOKIE, '', { path: ADMIN_PATH, maxAge: 0, secure: PUBLIC_MODE }),
+        auth.makeCookie(USER_COOKIE, '', { maxAge: 0, secure: PUBLIC_MODE }),
       ]);
     }
 
