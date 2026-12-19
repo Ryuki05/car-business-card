@@ -9,9 +9,10 @@
 <body>
 <!-- ===== ナビゲーションバー ===== -->
 <!-- 上部のメニューバー。renderMenu() で動的に挿入される -->
-<header id="topbar" class="topbar"></header>
+<header id="topbar" class="topbar" hidden></header>
 
-<main>
+<p id="initialLoading" role="status">読み込んでいます…</p>
+<main id="app" hidden>
   <!-- ===== ヘッダー（ロゴ・説明）===== -->
   <header class="masthead">
     <h1>カー名刺</h1>

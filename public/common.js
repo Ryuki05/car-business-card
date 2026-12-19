@@ -41,7 +41,10 @@ async function api(url, options = {}) {
   const data = await res.json().catch(() => ({}));  // JSON パース失敗時は空オブジェクト
   if (!res.ok) {
     // HTTP 20x 以外ならエラー
-    throw new Error(data.error || 'うまくいきませんでした');
+    const error = new Error(data.error || 'うまくいきませんでした');
+    error.field = data.field;
+    error.customIndex = data.customIndex;
+    throw error;
   }
   return data;
 }
@@ -88,11 +91,7 @@ let infoCache;
 // サーバーに「このユーザーは何ができるか」を問い合わせる
 // キャッシュ実装で、2回目以降は即座に返す
 async function getInfo() {
-  infoCache ||= api('/api/info').catch(() => ({
-    canEdit: false,
-    accounts: false,
-    loginId: '',
-  }));
+  infoCache ||= api('/api/info');
   return infoCache;
 }
 
@@ -238,7 +237,7 @@ async function startCarPage(render, publicView = false) {
       if (bar) bar.hidden = true;
     } else {
       // 通常ページ：上部メニューを描画
-      renderMenu(slug);
+      await renderMenu(slug);
     }
 
     // 車情報を API で取得

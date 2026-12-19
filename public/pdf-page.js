@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 
 // 現在表示している車の情報オブジェクト
 let car = null;
+let pdfRequest = null;
 
 // ===== ダウンロード URL のコピー機能 =============================
 
@@ -42,7 +43,11 @@ $('agree').addEventListener('change', () => {
 
 // 「キャンセル」ボタン：ダイアログを閉じる
 $('closePdf').addEventListener('click', () => {
+  if (pdfRequest) pdfRequest.abort();
   $('pdfDialog').close();
+});
+$('pdfDialog').addEventListener('cancel', () => {
+  if (pdfRequest) pdfRequest.abort();
 });
 
 // ===== PDFダウンロード処理 ======================================
@@ -53,11 +58,20 @@ $('downloadPdf').addEventListener('click', async () => {
   $('downloadPdf').disabled = true;
 
   // ユーザーに「作成中...」と表示
-  $('pdfNotice').textContent = 'PDFを作っています…（数秒かかります）';
+  $('pdfNotice').textContent = 'PDFを作っています…（30秒程度かかる場合があります）';
+  const controller = new AbortController();
+  pdfRequest = controller;
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 60000);
 
   try {
     // サーバーに PDF を作成・取得するリクエスト
-    const res = await fetch('/pdf/' + encodeURIComponent(car.slug) + '.pdf');
+    const res = await fetch('/pdf/' + encodeURIComponent(car.slug) + '.pdf', {
+      signal: controller.signal,
+    });
 
     if (!res.ok) {
       // エラーレスポンスから エラーメッセージを抽出
@@ -89,10 +103,17 @@ $('downloadPdf').addEventListener('click', async () => {
     $('pdfDialog').close();
   } catch (error) {
     // エラーメッセージを表示
-    $('pdfNotice').textContent = error.message;
+    if (timedOut) {
+      $('pdfNotice').textContent = 'PDFの作成に時間がかかりすぎました。しばらく待ってから再度お試しください。';
+    } else if (!controller.signal.aborted) {
+      $('pdfNotice').textContent = 'PDFをダウンロードできませんでした：' + error.message;
+    }
 
     // チェックが入っていれば、ダウンロードボタンを再度有効化
     $('downloadPdf').disabled = !$('agree').checked;
+  } finally {
+    clearTimeout(timeout);
+    if (pdfRequest === controller) pdfRequest = null;
   }
 });
 

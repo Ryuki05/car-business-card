@@ -6,7 +6,7 @@ const { once } = require('node:events');
 test('QRページと紹介ページはセッションCookieを消去しない', async (t) => {
   process.env.PUBLIC_MODE = '1';
   process.env.PORT = '0';
-  process.env.APP_URL = '';
+  process.env.APP_URL = 'https://example.test';
   process.env.RENDER_EXTERNAL_URL = '';
 
   const dbPath = require.resolve('./db');
@@ -17,6 +17,7 @@ test('QRページと紹介ページはセッションCookieを消去しない', 
     loaded: true,
     exports: {
       ready: Promise.resolve(),
+      findCar: async (slug) => ({ slug, maker: 'Toyota', model: 'GR86', ownerName: '<Owner>', photo: '' }),
       findSession: async () => {
         sessionLookups++;
         return { userId: 1 };
@@ -52,19 +53,22 @@ test('QRページと紹介ページはセッションCookieを消去しない', 
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => { body += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, cookies: res.headers['set-cookie'], body }));
+      res.on('end', () => resolve({ status: res.statusCode, cookies: res.headers['set-cookie'],
+        hsts: res.headers['strict-transport-security'], body }));
     }).on('error', reject);
   });
 
   const qr = await get('/card/example/qr');
   assert.equal(qr.status, 200, qr.body);
   assert.match(qr.body, /share\.js/);
+  assert.equal(qr.hsts, 'max-age=31536000; includeSubDomains');
   assert.equal(qr.cookies, undefined);
   assert.equal(sessionLookups, 1);
 
   const profile = await get('/card/example');
   assert.equal(profile.status, 200);
   assert.equal(profile.cookies, undefined);
+  assert.match(profile.body, /content="&lt;Owner&gt;さんの愛車/);
   assert.equal(sessionLookups, 1);
 
   const managed = await get('/card/example?manage=1');

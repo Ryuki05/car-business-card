@@ -196,23 +196,26 @@ function pickFields(data, fields, prefix) {
 
   for (const [key, label, max, required] of fields) {
     // 未送信項目は空文字にそろえて処理を継続（統一的に扱うため）
-    const value = String(data[key] ?? '').trim();
+    if (data[key] !== undefined && typeof data[key] !== 'string') {
+      return { error: prefix + label + 'は文字列で入力してください', field: key };
+    }
+    const value = (data[key] === undefined ? '' : data[key]).trim();
 
     // 必須項目が空でないか確認
     if (required && value === '') {
-      return { error: prefix + label + 'を入力してください' };
+      return { error: prefix + label + 'を入力してください', field: key };
     }
 
     // 最大文字数を超えていないか確認
     if (value.length > max) {
-      return { error: prefix + label + 'は' + max + '文字以内で入力してください' };
+      return { error: prefix + label + 'は' + max + '文字以内で入力してください', field: key };
     }
 
     // 個人情報が含まれていないかチェック
     // （ただし URL 欄は別の checkUrl 関数でチェック）
     const personal = key in SNS_SITES ? null : security.findPersonalInfo(value);
     if (personal) {
-      return { error: prefix + label + 'に' + personal + 'のような文字があります。個人情報は入力しないでください' };
+      return { error: prefix + label + 'に' + personal + 'のような文字があります。個人情報は入力しないでください', field: key };
     }
 
     result[key] = value;
@@ -225,7 +228,7 @@ function pickFields(data, fields, prefix) {
 // 戻り値：{ car: {...}, customs: [...] } または { error: 'エラーメッセージ' }
 function checkCard(data) {
   // 送信データの基本形式チェック
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { error: 'データの形が正しくありません' };
   }
 
@@ -236,14 +239,18 @@ function checkCard(data) {
 
   // 年式が西暦4けたの整数か確認
   if (car.year && !/^(19|20)\d{2}$/.test(car.year)) {
-    return { error: '年式は西暦4けたで入力してください（例：1998）' };
+    return { error: '年式は西暦4けたで入力してください（例：1998）', field: 'year' };
+  }
+
+  if (!['', 'FF', 'FR', 'MR', 'RR', '4WD'].includes(car.drive)) {
+    return { error: '駆動方式を選んでください', field: 'drive' };
   }
 
   // 各 SNS URL の安全性をチェック
   for (const [key, label] of CAR_FIELDS) {
     if (!(key in SNS_SITES) || !car[key]) continue;  // URL 欄以外、または空の場合はスキップ
     const problem = checkUrl(key, car[key]);
-    if (problem) return { error: label + problem };
+    if (problem) return { error: label + problem, field: key };
   }
 
   // カスタム情報をチェック
@@ -256,27 +263,34 @@ function checkCard(data) {
 
   const customs = [];
   for (let i = 0; i < data.customs.length; i++) {
-    const item = data.customs[i] || {};
+    const item = data.customs[i];
     const prefix = 'カスタム' + (i + 1) + '件目：';
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { error: prefix + 'データの形が正しくありません' };
+    }
 
     // カスタム1件の基本情報をチェック
     const checked = pickFields(item, CUSTOM_FIELDS, prefix);
-    if (checked.error) return checked;
+    if (checked.error) return { ...checked, customIndex: i };
     const custom = checked.result;
 
     // カテゴリが許可されたものか確認
     if (!CATEGORIES.includes(custom.category)) {
-      return { error: prefix + 'カテゴリを選んでください' };
+      return { error: prefix + 'カテゴリを選んでください', field: 'category', customIndex: i };
     }
 
-    // 取付日が YYYY-MM-DD 形式か確認
-    if (custom.installedOn && !/^\d{4}-\d{2}-\d{2}$/.test(custom.installedOn)) {
-      return { error: prefix + '取付日の形が正しくありません' };
+    if (custom.installedOn) {
+      const date = new Date(custom.installedOn + 'T00:00:00Z');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(custom.installedOn) ||
+          custom.installedOn.startsWith('0000-') ||
+          Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== custom.installedOn) {
+        return { error: prefix + '取付日は実在する日付を入力してください', field: 'installedOn', customIndex: i };
+      }
     }
 
     // 費用が整数か確認
     if (custom.price && !/^\d+$/.test(custom.price)) {
-      return { error: prefix + '費用は数字だけで入力してください' };
+      return { error: prefix + '費用は数字だけで入力してください', field: 'price', customIndex: i };
     }
 
     // ID: 0 は新規作成、0以外は既存のカスタムを更新
@@ -284,7 +298,10 @@ function checkCard(data) {
     customs.push(custom);
   }
 
-  car.showPrice = data.showPrice ? 1 : 0;   // 費用を他の人にも見せるか
+  if (data.showPrice !== undefined && ![true, false, 0, 1].includes(data.showPrice)) {
+    return { error: '費用の公開設定が正しくありません', field: 'showPrice' };
+  }
+  car.showPrice = data.showPrice ? 1 : 0;
   return { car, customs };
 }
 
@@ -344,9 +361,11 @@ async function readJson(req) {
 // HTTP エラーを表現するクラス
 // ステータスコード（400、404 等）とエラーメッセージを格納
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, details = {}) {
     super(message);
     this.status = status;  // HTTP ステータスコード（上位の catch で使用）
+    this.field = details.field;
+    this.customIndex = details.customIndex;
   }
 }
 
@@ -381,7 +400,7 @@ async function requireOwner(req, slug) {
 // また、個人情報保護のため、所有者が「費用非公開」に設定した場合は金額を削除
 async function publicCard(car) {
   // 編集キーと内部 ID を除外（...car で他の全フィールドを取得）
-  const { editKey, id, ...card } = car;
+  const { editKey, id, userId, ...card } = car;
   // カスタム情報を加えて返す（DB から該当レコードを全て取得）
   card.customs = (await db.listCustoms(car.id)).map((c) => {
     // 所有者が費用非公開に設定した場合、金額を空文字にして隠す
@@ -474,6 +493,10 @@ async function handleAuth(req, res, pathname, ip) {
     throw new HttpError(429, '短い時間に何度も試しています。1分ほど待ってください');
   }
   const { loginId, password } = await readLoginForm(req);
+  if ((pathname === '/api/auth/login' || pathname === '/api/auth/signup') &&
+      !auth.checkLoginId(loginId) && !security.checkRate('auth id ' + loginId, 10)) {
+    throw new HttpError(429, '短い時間に何度も試しています。1分ほど待ってください');
+  }
 
   if (pathname === '/api/auth/signup') {
     const problem = auth.checkLoginId(loginId) || auth.checkPassword(password);
@@ -564,10 +587,10 @@ async function handleAdmin(req, res, pathname, method, ip) {
   throw new HttpError(404, 'そのURLはありません');
 }
 
-// アクセスしてきた相手の IP。Render では間にサーバーが入るので、元の IP は x-forwarded-for にある
+// Render のプロキシが追加した末尾のアドレスを使う
 function clientIp(req) {
   if (PUBLIC_MODE) {
-    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
     if (forwarded) return forwarded;
   }
   return req.socket.remoteAddress;
@@ -720,7 +743,7 @@ async function handle(req, res, canEdit) {
   // 新しく登録する
   if (method === 'POST' && pathname === '/api/cars') {
     const checked = checkCard(await readJson(req));
-    if (checked.error) throw new HttpError(400, checked.error);
+    if (checked.error) throw new HttpError(400, checked.error, checked);
 
     // 番号を 1, 2, 3 にすると他の人の車が当てられるので、ランダムな文字にする
     const slug = crypto.randomBytes(9).toString('base64url');
@@ -753,7 +776,7 @@ async function handle(req, res, canEdit) {
   if (m && method === 'PUT') {
     await requireOwner(req, m[1]);                    // 受け取る前に本人か確かめる
     const checked = checkCard(await readJson(req));
-    if (checked.error) throw new HttpError(400, checked.error);
+    if (checked.error) throw new HttpError(400, checked.error, checked);
     const car = await requireOwner(req, m[1]);        // 受け取っている間に消されていないか、もう一度確かめる
 
     const removed = await db.updateCar(car.id, checked.car, checked.customs);
@@ -838,8 +861,7 @@ async function handle(req, res, canEdit) {
   if (up) {
     const data = await loadPhoto(up[1]);
     if (!data) throw new HttpError(404, '写真がありません');
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(up[1])] });
-    return res.end(data);
+    return sendCacheable(req, res, data, MIME[path.extname(up[1])], 'private');
   }
 
   // 車ごとのページ。どの車でも同じ HTML を返して、中身は画面側で読み込む
@@ -847,11 +869,30 @@ async function handle(req, res, canEdit) {
   //   /card/〇〇/qr     紹介用QRコード
   //   /card/〇〇/pdf    PDFのダウンロード
   //   /card/〇〇/print  名刺の印刷
-  const page = pathname.match(/^\/card\/[\w-]+(?:\/(qr|pdf|print))?$/);
+  const page = pathname.match(/^\/card\/([\w-]+)(?:\/(qr|pdf|print))?$/);
   if (page) {
     const files = { qr: 'share.html', pdf: 'pdf.html', print: 'print.html' };
-
-    return sendFile(res, path.join(PUBLIC_DIR, files[page[1]] || 'card.html'));
+    if (!page[2]) {
+      const car = await db.findCar(page[1]);
+      if (!car) throw new HttpError(404, 'この車は登録されていません');
+      const html = await fs.promises.readFile(path.join(PUBLIC_DIR, 'card.html'), 'utf8');
+      const escape = (value) => String(value).replace(/[&<>"']/g, (c) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+      const title = car.maker + ' ' + car.model + '｜カー名刺';
+      const description = car.ownerName + 'さんの愛車の仕様とカスタム内容を紹介します。';
+      const image = /^[\w-]+\.(?:jpg|png)$/.test(car.photo)
+        ? '/uploads/' + car.photo : '/og-default.png';
+      const tags = [
+        ['og:type', 'website'],
+        ['og:title', title],
+        ['og:description', description],
+        ['og:image', baseUrl(req) + image],
+        ['og:url', baseUrl(req) + '/card/' + car.slug],
+      ].map(([property, content]) => '<meta property="' + property + '" content="' + escape(content) + '">').join('\n');
+      res.writeHead(200, { 'Content-Type': MIME['.html'] });
+      return res.end(html.replace('</head>', tags + '\n</head>'));
+    }
+    return sendFile(res, path.join(PUBLIC_DIR, files[page[2]]));
   }
 
   // ログイン画面（公開しているときだけ）
@@ -859,7 +900,9 @@ async function handle(req, res, canEdit) {
 
   // それ以外は public フォルダの中のファイル（英数字の名前だけ許可する）
   const name = pathname === '/' ? 'index.html' : pathname.slice(1);
-  if (!/^[\w-]+\.(html|css|js)$/.test(name)) throw new HttpError(404, 'そのURLはありません');
+  if (!/^[\w-]+\.(html|css|js)$/.test(name) && name !== 'og-default.png') {
+    throw new HttpError(404, 'そのURLはありません');
+  }
   // 管理画面のファイルは /Caradmin からだけ開ける
   if (name.startsWith('caradmin')) throw new HttpError(404, 'そのURLはありません');
   // 見るだけの入口では、登録・編集の画面を出さない
@@ -871,16 +914,34 @@ async function handle(req, res, canEdit) {
     }
     throw new HttpError(403, '登録や編集は、アプリを動かしているパソコンで行ってください');
   }
-  return sendFile(res, path.join(PUBLIC_DIR, name));
+  return sendFile(res, path.join(PUBLIC_DIR, name), req);
 }
 
-function sendFile(res, filePath) {
+function sendCacheable(req, res, data, type, scope) {
+  const etag = '"' + crypto.createHash('sha256').update(data).digest('hex') + '"';
+  res.setHeader('Cache-Control', scope + ', max-age=0, must-revalidate');
+  res.setHeader('ETag', etag);
+  const matches = String(req.headers['if-none-match'] || '').split(',')
+    .some((tag) => tag.trim() === '*' || tag.trim().replace(/^W\//, '') === etag);
+  if (matches) {
+    res.writeHead(304);
+    return res.end();
+  }
+  res.writeHead(200, { 'Content-Type': type });
+  return res.end(data);
+}
+
+function sendFile(res, filePath, req) {
   fs.readFile(filePath, (error, data) => {
     if (error) {
       res.writeHead(404, { 'Content-Type': MIME['.html'] });
       return res.end('<h1>404 Not Found</h1>');
     }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
+    const type = MIME[path.extname(filePath)] || 'application/octet-stream';
+    if (req && ['.js', '.css', '.png'].includes(path.extname(filePath))) {
+      return sendCacheable(req, res, data, type, 'public');
+    }
+    res.writeHead(200, { 'Content-Type': type });
     res.end(data);
   });
 }
@@ -890,12 +951,15 @@ function startServer(port, host, canEdit) {
     // 編集キーが残らないように、記録するのは操作の種類と場所だけ
     console.log(req.method + ' ' + req.url);
     security.setSecurityHeaders(res);
+    if (PUBLIC_MODE && APP_URL.startsWith('https://')) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
 
     // エラーはここでまとめて受け取る（サーバーが止まらないようにする）
     handle(req, res, canEdit).catch((error) => {
       if (!error.status) console.error(error);
       const message = error.status ? error.message : 'サーバーでエラーが起きました';
-      sendJson(res, error.status || 500, { error: message });
+      sendJson(res, error.status || 500, { error: message, field: error.field, customIndex: error.customIndex });
     });
   });
   server.requestTimeout = 30000;   // 送るのに30秒以上かかる接続は切る

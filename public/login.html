@@ -22,16 +22,16 @@
   <p id="notice" class="notice" role="alert"></p>
 
   <!-- ===== ログインフォーム ===== -->
-  <form class="card" id="loginForm" novalidate>
+  <form class="card" id="loginForm" method="post" action="/api/auth/login">
     <h2>ログイン</h2>
     <div class="grid">
       <!-- ログインID -->
       <label>ログインID
-        <input name="loginId" autocomplete="username" maxlength="20" autocapitalize="off">
+        <input name="loginId" autocomplete="username" maxlength="20" autocapitalize="off" required>
       </label>
       <!-- パスワード -->
       <label>パスワード
-        <input name="password" type="password" autocomplete="current-password" maxlength="100">
+        <input name="password" type="password" autocomplete="current-password" maxlength="100" required>
       </label>
     </div>
     <div class="button-row">
@@ -40,7 +40,7 @@
   </form>
 
   <!-- ===== アカウント作成フォーム ===== -->
-  <form class="card" id="signupForm" novalidate>
+  <form class="card" id="signupForm" method="post" action="/api/auth/signup">
     <h2>アカウントを作る</h2>
     <!-- アカウント作成時の注意事項 -->
     <ul class="small">
@@ -51,15 +51,15 @@
     <div class="grid">
       <!-- ログインID -->
       <label>ログインID
-        <input name="loginId" autocomplete="username" maxlength="20" autocapitalize="off" placeholder="例：s15_touge">
+        <input name="loginId" autocomplete="username" maxlength="20" autocapitalize="off" placeholder="例：s15_touge" required>
       </label>
       <!-- パスワード -->
       <label>パスワード
-        <input name="password" type="password" autocomplete="new-password" maxlength="100">
+        <input name="password" type="password" autocomplete="new-password" maxlength="100" required>
       </label>
       <!-- パスワード確認 -->
       <label>パスワード（確認）
-        <input name="password2" type="password" autocomplete="new-password" maxlength="100">
+        <input name="password2" type="password" autocomplete="new-password" maxlength="100" required>
       </label>
     </div>
     <div class="button-row">

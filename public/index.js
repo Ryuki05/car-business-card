@@ -258,10 +258,43 @@ function showNotice(message) {
   notice.scrollIntoView({ block: 'center' });
 }
 
+function clearFieldError(input) {
+  input.removeAttribute('aria-invalid');
+  input.removeAttribute('aria-describedby');
+  const message = input.parentElement.querySelector('.field-error');
+  if (message) message.remove();
+}
+
+form.addEventListener('input', (event) => {
+  if (event.target.matches('[aria-invalid="true"]')) clearFieldError(event.target);
+});
+form.addEventListener('change', (event) => {
+  if (event.target.matches('[aria-invalid="true"]')) clearFieldError(event.target);
+});
+
+function showFieldError(error) {
+  if (!error.field) return false;
+  const input = Number.isInteger(error.customIndex)
+    ? customsArea.children[error.customIndex]?.querySelector('[data-key="' + error.field + '"]')
+    : form.elements.namedItem(error.field);
+  if (!input) return false;
+  const message = document.createElement('span');
+  message.className = 'field-error';
+  message.id = 'fieldError';
+  message.textContent = error.message;
+  input.setAttribute('aria-invalid', 'true');
+  input.setAttribute('aria-describedby', message.id);
+  input.insertAdjacentElement('afterend', message);
+  input.scrollIntoView({ block: 'center' });
+  input.focus({ preventScroll: true });
+  return true;
+}
+
 // フォーム送信（保存ボタンクリック）
 form.addEventListener('submit', async (e) => {
   e.preventDefault();  // ページの再読み込みを防止
   notice.textContent = '';
+  form.querySelectorAll('[aria-invalid="true"]').forEach(clearFieldError);
 
   // 何も入力していない空のカスタム欄を削除
   for (const box of [...customsArea.children]) {
@@ -337,7 +370,8 @@ form.addEventListener('submit', async (e) => {
     if (customsArea.children.length === 0) {
       addCustom();
     }
-    showNotice(error.message);
+    notice.textContent = error.message;
+    if (!showFieldError(error)) showNotice(error.message);
   } finally {
     saveButton.disabled = false;
   }
@@ -383,7 +417,7 @@ async function openEditor(target) {
   document.getElementById('deleteCar').hidden = false;   // 削除ボタンを表示
 
   showMyCars();
-  renderMenu(editing.slug);  // メニューの行き先をこの車に更新
+  await renderMenu(editing.slug);  // メニューの行き先をこの車に更新
 }
 
 // 「登録を消す」ボタン
@@ -461,6 +495,7 @@ async function showExchangedCars() {
 document.getElementById('exchangedCars').addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-remove-exchange]');
   if (!button) return;
+  if (!confirm('この車を名刺交換の一覧から削除しますか？')) return;
   button.disabled = true;
   try {
     await api('/api/my/exchanged/' + encodeURIComponent(button.dataset.removeExchange), { method: 'DELETE' });
@@ -485,10 +520,10 @@ async function start() {
   categories = await api('/api/categories');
 
   // 登録済みの車一覧を表示
-  showMyCars();
+  await showMyCars();
 
   // ナビゲーションメニューを描画
-  renderMenu();
+  await renderMenu();
 
   // 公開モード時：ログイン中のアカウント名を表示
   if (info.accounts) {
@@ -509,11 +544,16 @@ async function start() {
   } else {
     addCustom();                                // 最初から1件ぶん出しておく
   }
+  document.getElementById('initialLoading').hidden = true;
+  document.getElementById('topbar').hidden = false;
+  document.getElementById('app').hidden = false;
 }
 
 document.getElementById('logoutButton').addEventListener('click', logout);
 
-start().catch((error) => showNotice(error.message));
+start().catch((error) => {
+  document.getElementById('initialLoading').textContent = '読み込めませんでした：' + error.message;
+});
 
 // 同じタブで編集用URLに移動したときも読み込み直す
 window.addEventListener('hashchange', () => location.reload());

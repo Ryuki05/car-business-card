@@ -75,12 +75,12 @@ document.getElementById('signupForm').addEventListener('submit', (e) => {
 
 // ページ読み込み時：既にログインしていないか確認
 // 既にログイン中なら、登録・編集ページにリダイレクト
-getInfo().then((info) => {
+getInfo().then(async (info) => {
   if (info.canEdit) {
     // 編集権限がある＝既にログイン中
     location.href = '/';
   } else {
     // 権限なし＝ゲスト。ナビゲーションメニューを表示
-    renderMenu();
+    await renderMenu();
   }
-});
+}).catch((error) => showNotice(error.message));

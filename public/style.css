@@ -96,6 +96,9 @@ img { max-width: 100%; }
 
 .exchanged-table { overflow-x: auto; }
 
+[aria-invalid="true"] { border-color: #ff6b6b; outline: 2px solid #ff6b6b; }
+.field-error { display: block; color: #ff9a9a; font-size: .9rem; }
+
 /* 小さいテキスト。補助情報など */
 .small {
   color: var(--muted);

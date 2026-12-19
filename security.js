@@ -98,6 +98,7 @@ function isSameOrigin(req, appUrl) {
 // IP アドレスごとの送信回数を追跡するオブジェクト
 // キー = IP アドレスなど、値 = { count: 回数, resetAt: リセット時刻 }
 const counters = new Map();
+let nextRateCleanup = 0;
 
 // 1分間に limit 回を超えたら false を返す
 // key = 追跡キー（通常は IP アドレス）。同じ相手から来た複数リクエストを追跡する
@@ -105,10 +106,16 @@ const counters = new Map();
 // 1分ごとにカウンターをリセット。リセット期限を過ぎたら新しいカウンターを作成
 function checkRate(key, limit) {
   const now = Date.now();
+  if (now >= nextRateCleanup) {
+    for (const [name, counter] of counters) {
+      if (counter.resetAt <= now) counters.delete(name);
+    }
+    nextRateCleanup = now + 60 * 1000;
+  }
   let counter = counters.get(key);
 
   // 初回か、リセット期限を過ぎたときは、新しいカウンターを作る
-  if (!counter || now > counter.resetAt) {
+  if (!counter || now >= counter.resetAt) {
     counter = { count: 0, resetAt: now + 60 * 1000 };    // リセット：60秒後
     counters.set(key, counter);
   }
