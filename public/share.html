@@ -3,30 +3,46 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- QRコードページフラグ：common.js が検出して、ログイン状態をリセット -->
+<meta name="page-type" content="qr">
 <title>紹介用QRコード｜カー名刺</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<!-- ===== ナビゲーションバー ===== -->
+<!-- QRページのため、通常非表示（empty） -->
 <header id="topbar" class="topbar"></header>
-<main>
-<p id="loading">読み込んでいます…</p>
 
-<div id="page" hidden>
-<section class="card share">
-<h2>紹介用QRコード</h2>
-<p class="car-name" id="carName"></p>
-<p>このQRコードを読み取ってもらうと、愛車のプロフィールが開きます。</p>
-<img id="qr" class="qr" alt="プロフィールのQRコード">
-<div class="copy-row">
-<input id="shareUrl" readonly aria-label="プロフィールのリンク">
-<button type="button" id="copy">リンクをコピー</button>
-</div>
-<p id="localWarning" class="notice" hidden>今は、このパソコンの中だけで使う設定です。スマホから読み取るには、README の「スマホで QRコードを読む」を設定してください。</p>
-</section>
-</div>
+<main>
+  <!-- ===== ローディング表示 ===== -->
+  <p id="loading">読み込んでいます…</p>
+
+  <!-- ===== メインコンテンツ ===== -->
+  <div id="page" hidden>
+    <section class="card share">
+      <h2>紹介用QRコード</h2>
+      <!-- 車の情報（メーカー・車名） -->
+      <p class="car-name" id="carName"></p>
+      <p>このQRコードを読み取ってもらうと、愛車のプロフィールが開きます。</p>
+      <!-- プロフィール用 QRコード -->
+      <img id="qr" class="qr" alt="プロフィールのQRコード">
+      <!-- プロフィールリンクをコピー -->
+      <div class="copy-row">
+        <input id="shareUrl" readonly aria-label="プロフィールのリンク">
+        <button type="button" id="copy">リンクをコピー</button>
+      </div>
+      <!-- ローカルモード警告 -->
+      <p id="localWarning" class="notice" hidden>
+        今は、このパソコンの中だけで使う設定です。スマホから読み取るには、README の「スマホで QRコードを読む」を設定してください。
+      </p>
+    </section>
+  </div>
 </main>
 
+<!-- ===== スクリプト読み込み ===== -->
+<!-- common.js：全画面で共通の関数・定数 -->
 <script src="/common.js"></script>
+<!-- share.js：このページの動作制御 -->
 <script src="/share.js"></script>
 </body>
 </html>

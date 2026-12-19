@@ -1,216 +1,422 @@
-// index.html（登録・編集の画面）の動き
+// =====================================================================
+//  index.js  登録・編集画面（index.html）の動作制御
+// =====================================================================
+
+// ===== DOM 要素の参照 ============================================
+
+// 車情報登録フォーム
 const form = document.getElementById('form');
+
+// カスタム（車の改造・パーツ交換）入力欄を配置するエリア
 const customsArea = document.getElementById('customs');
+
+// 保存結果・エラーメッセージ表示エリア
 const notice = document.getElementById('notice');
+
+// 保存ボタン
 const saveButton = document.getElementById('save');
 
-// 編集中の車。null なら新しく登録する
+// ===== 状態管理 ================================================
+
+// 編集対象の車：{ slug, editKey } 形式
+// null なら新規登録モード
 let editing = null;
+
+// カテゴリ（エンジン、ホイール等）の選択肢リスト
 let categories = [];
 
-// ===== カスタムの入力欄 =====
+// ===== カスタム入力欄の操作 ======================================
 
-// 入力欄を1件ぶん増やす。data があれば中身も入れる
+// カスタム1件分の入力欄を追加
+// data：既存のカスタムデータ（編集時）。なければ空の新規欄を作成
 function addCustom(data = {}) {
+  // HTML <template> からカスタム欄のテンプレートを複製
   const box = document.getElementById('customTemplate').content.firstElementChild.cloneNode(true);
 
+  // カテゴリのセレクトボックスに選択肢を入れる
   const select = box.querySelector('[data-key="category"]');
   select.innerHTML = '<option value="">選んでください</option>' +
     categories.map((c) => '<option>' + escapeHtml(c) + '</option>').join('');
 
+  // テンプレートの入力欄に既存データを入力
   for (const input of box.querySelectorAll('[data-key]')) {
     input.value = data[input.dataset.key] || '';
+    // 価格フィールドの場合、カンマ付きで表示
+    if (input.dataset.key === 'price' && input.value) {
+      input.dataset.rawValue = input.value;  // 数字のみの値を保存
+      input.value = Number(input.value).toLocaleString('ja-JP');  // カンマ付きで表示
+    }
   }
-  box.dataset.id = data.id || '';          // 保存済みのカスタムは番号を覚えておく
+
+  // 保存済みカスタムには ID を記憶（新規作成時は空文字）
+  box.dataset.id = data.id || '';
+
+  // 既に保存済みの写真があれば表示
   showPhoto(box.querySelector('.photo-now'), data.photo);
 
+  // DOM に追加
   customsArea.appendChild(box);
+
+  // 見出しの番号を振り直す
   renumber();
   return box;
 }
 
-// 見出しの「カスタム 1」「カスタム 2」を振り直す
+// 見出し「カスタム 1」「カスタム 2」等の番号を再計算・表示
 function renumber() {
   [...customsArea.children].forEach((box, i) => {
     box.querySelector('legend').textContent = 'カスタム ' + (i + 1);
   });
 }
 
-// 保存済みの写真があれば表示する
+// 保存済みの写真をプレビューで表示
+// area：写真表示用の DOM 要素
+// photo：写真ファイル名（サーバー上の uploads フォルダに保存）
 function showPhoto(area, photo) {
   area.hidden = !photo;
-  if (photo) area.querySelector('img').src = '/uploads/' + encodeURIComponent(photo);
+  if (photo) {
+    area.querySelector('img').src = '/uploads/' + encodeURIComponent(photo);
+  }
+  // チェックボックス「写真を消す」をリセット
   area.querySelector('input').checked = false;
 }
 
-// 上へ・下へ・消す のボタン
+// カスタム欄の「上へ」「下へ」「消す」ボタンの処理
 customsArea.addEventListener('click', (e) => {
   const button = e.target.closest('button[data-action]');
   if (!button) return;
+
   const box = button.closest('.custom');
   const action = button.dataset.action;
-  if (action === 'up' && box.previousElementSibling) box.previousElementSibling.before(box);
-  if (action === 'down' && box.nextElementSibling) box.nextElementSibling.after(box);
-  if (action === 'remove' && confirm('この項目を消しますか？（保存すると反映されます）')) box.remove();
+
+  if (action === 'up' && box.previousElementSibling) {
+    // 上の要素の前に移動
+    box.previousElementSibling.before(box);
+  }
+  if (action === 'down' && box.nextElementSibling) {
+    // 下の要素の後に移動
+    box.nextElementSibling.after(box);
+  }
+  if (action === 'remove') {
+    if (confirm('この項目を消しますか？（保存すると反映されます）')) {
+      box.remove();
+    }
+  }
+
   renumber();
 });
 
+// 「カスタムを追加」ボタン
 document.getElementById('addCustom').addEventListener('click', () => {
-  addCustom().querySelector('select').focus();
+  const newBox = addCustom();
+  // 追加後、カテゴリセレクトにフォーカス
+  newBox.querySelector('select').focus();
 });
 
-// 何も入力していない欄かどうか
-function isEmpty(box) {
-  const typed = [...box.querySelectorAll('[data-key]')].some((i) => i.value.trim() !== '');
-  return !typed && !box.querySelector('.part-photo').files[0];
+// ===== 価格フィールドの自動フォーマット =========================
+
+// 価格入力欄に対して、自動でカンマ区切りを適用する
+// 例：120000 → 120,000
+function formatPriceDisplay(input) {
+  // ユーザーの入力値から数字のみを抽出
+  const numberOnly = input.value.replace(/[^\d]/g, '');
+
+  // 数字のみの値で input の data 属性に保存（送信用）
+  input.dataset.rawValue = numberOnly;
+
+  // 表示用にカンマを入れて表示
+  if (numberOnly) {
+    input.value = Number(numberOnly).toLocaleString('ja-JP');
+  } else {
+    input.value = '';
+  }
 }
 
-// 画面の入力内容を、サーバーに送る形にまとめる
+// 価格フィールドのイベント処理（すべての価格入力欄に適用）
+customsArea.addEventListener('input', (e) => {
+  if (e.target.dataset.key === 'price') {
+    // 入力中は数字のみを表示（ユーザーの入力を邪魔しないため）
+    e.target.value = e.target.value.replace(/[^\d]/g, '');
+  }
+});
+
+// フォーカスアウト時にカンマを入れて表示
+customsArea.addEventListener('blur', (e) => {
+  if (e.target.dataset.key === 'price') {
+    formatPriceDisplay(e.target);
+  }
+}, true);  // useCapture: true で、フォーカスアウトイベントをキャッチ
+
+// フォーム送信時に、表示用の価格（カンマ付き）を数字のみの形式に戻す
+form.addEventListener('submit', async (e) => {
+  // submit イベントの最初に、価格フィールドを復元
+  for (const input of form.querySelectorAll('[data-key="price"]')) {
+    // data-rawValue に保存された数字のみの値を input.value に戻す
+    if (input.dataset.rawValue) {
+      input.value = input.dataset.rawValue;
+    }
+  }
+}, true);  // useCapture: true で、イベントハンドリングの前置段階で処理
+
+// カスタム欄が入力されているかを判定（本当に空か）
+// 画面に「何も入力していない」欄は、送信時に削除するため
+function isEmpty(box) {
+  // テキスト入力欄に何か書かれている
+  const typed = [...box.querySelectorAll('[data-key]')].some((i) => i.value.trim() !== '');
+  // または写真がアップロードされている
+  const hasFile = box.querySelector('.part-photo').files[0];
+  return !typed && !hasFile;
+}
+
+// ===== 画面から入力データを収集 ========================================
+
+// 画面上の全入力値を、サーバー送信用の JSON オブジェクトに変換
 function collect() {
   const data = {};
+
+  // 車の基本情報（<input name="..."> で拾う）
   for (const el of form.querySelectorAll('[name]')) {
-    data[el.name] = el.type === 'checkbox' ? el.checked : el.value.trim();
+    if (el.type === 'checkbox') {
+      data[el.name] = el.checked;  // チェックボックスは true/false
+    } else {
+      data[el.name] = el.value.trim();  // その他は文字列（前後の空白を削除）
+    }
   }
+
+  // カスタム情報（複数件）
   data.customs = [...customsArea.children].map((box) => {
-    const custom = { id: box.dataset.id };
+    const custom = { id: box.dataset.id };  // 既存なら ID あり、新規なら空文字
     for (const input of box.querySelectorAll('[data-key]')) {
-      custom[input.dataset.key] = input.value.trim();
+      // 価格フィールドの場合、data-rawValue から数字のみの値を取得
+      if (input.dataset.key === 'price' && input.dataset.rawValue) {
+        custom[input.dataset.key] = input.dataset.rawValue;
+      } else {
+        custom[input.dataset.key] = input.value.trim();
+      }
     }
     return custom;
   });
+
   return data;
 }
 
-// ===== 写真 =====
+// ===== 写真の圧縮・処理 ============================================
 
-// 送る前に写真を小さくする
-// 描き直すことで、撮影場所（GPS）などの隠れた情報も消える
+// 写真ファイルを圧縮（1600px 以下に縮小 + JPEG 85% 品質）
+// 副作用：撮影場所（GPS）などのメタデータも一緒に削除される
 async function shrinkPhoto(file) {
+  // ファイルをイメージビットマップに変換
   const bitmap = await createImageBitmap(file);
+
+  // 1600px を超えないように縮小率を計算
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+
+  // Canvas に描き直して JPEG エンコード
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff';                       // PNGの透明な部分は白にする
+
+  // PNG の透明部分は白で埋める（PNG → JPEG 変換時）
+  ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // ビットマップをキャンバスに描画
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+
+  // JPEG 形式で圧縮・出力
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', 0.85);
+  });
 }
 
-// 写真1枚ぶんの処理。新しい写真があれば送り、「消す」にチェックがあれば消す
+// 写真1枚の保存処理
+// url：アップロード先 API エンドポイント
+// fileInput：<input type="file"> 要素（新しい写真）
+// deleteCheck：チェックボックス要素（「写真を消す」）
 async function savePhoto(url, fileInput, deleteCheck) {
   const file = fileInput.files[0];
   const headers = { 'X-Edit-Key': editing.editKey || '' };
+
   if (file) {
+    // 新しい写真がアップロードされた場合
     const form = new FormData();
     form.append('photo', await shrinkPhoto(file), 'photo.jpg');
     await api(url, { method: 'POST', headers, body: form });
-    fileInput.value = '';                       // もう一度保存しても二重に送らない
+    fileInput.value = '';  // ファイル入力欄をリセット（再保存時の重複送信を防止）
   } else if (deleteCheck.checked) {
+    // 「写真を消す」がチェックされた場合
     await api(url, { method: 'DELETE', headers });
   }
 }
 
-// ===== 保存 =====
+// ===== 保存処理・フォーム送信 ======================================
 
+// メッセージを通知エリアに表示して、そこまでスクロール
 function showNotice(message) {
   notice.textContent = message;
   notice.scrollIntoView({ block: 'center' });
 }
 
+// フォーム送信（保存ボタンクリック）
 form.addEventListener('submit', async (e) => {
-  e.preventDefault();                           // 画面が切り替わらないようにする
+  e.preventDefault();  // ページの再読み込みを防止
   notice.textContent = '';
 
-  // 何も書いていないカスタム欄は送らない
+  // 何も入力していない空のカスタム欄を削除
   for (const box of [...customsArea.children]) {
-    if (!box.dataset.id && isEmpty(box)) box.remove();
+    if (!box.dataset.id && isEmpty(box)) {
+      box.remove();
+    }
   }
   renumber();
 
-  saveButton.disabled = true;                   // 連打で2台登録されないようにする
+  // 連続送信（連打）を防止
+  saveButton.disabled = true;
+
   try {
-    // 先に文字の内容を保存する。写真はカスタムの番号が決まってから送る
+    // ステップ 1：車と カスタム情報（文字のみ）をサーバーに送信
+    // 写真は後で、カスタムの ID が確定してから送信
     const data = collect();
-    const result = await api(editing ? '/api/cars/' + editing.slug : '/api/cars', {
-      method: editing ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Edit-Key': editing?.editKey || '' },
-      body: JSON.stringify(data),
+    const result = await api(
+      editing ? '/api/cars/' + editing.slug : '/api/cars',
+      {
+        method: editing ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Edit-Key': editing?.editKey || '',
+        },
+        body: JSON.stringify(data),
+      }
+    );
+
+    // レスポンスから新しい編集キーと slug を保存
+    editing = { slug: result.slug, editKey: editing ? editing.editKey : result.editKey };
+
+    // ローカルモード時：このブラウザに編集キーを記憶
+    if (!info.accounts) {
+      saveMyCar({ ...editing, title: data.maker + ' ' + data.model });
+    }
+
+    // ステップ 2：サーバーが返したカスタム ID をDOM に記録
+    // （先ほど作成した要素に ID を付与）
+    const boxes = [...customsArea.children];
+    boxes.forEach((box, i) => {
+      box.dataset.id = result.customs[i].id;
     });
 
-    editing = { slug: result.slug, editKey: editing ? editing.editKey : result.editKey };
-    // このパソコンで使うときは、編集キーをこのブラウザに覚えておく（公開しているときはアカウントで分かる）
-    if (!info.accounts) saveMyCar({ ...editing, title: data.maker + ' ' + data.model });
-
-    // サーバーが返す順番は画面の順番と同じなので、番号を入れておく
-    const boxes = [...customsArea.children];
-    boxes.forEach((box, i) => { box.dataset.id = result.customs[i].id; });
-
+    // ステップ 3：写真をサーバーにアップロード
     const base = '/api/cars/' + editing.slug;
     try {
-      await savePhoto(base + '/photo', document.getElementById('carPhoto'), document.getElementById('carPhotoDelete'));
+      // 車の写真
+      await savePhoto(
+        base + '/photo',
+        document.getElementById('carPhoto'),
+        document.getElementById('carPhotoDelete')
+      );
+
+      // 各カスタムの写真
       for (const box of boxes) {
-        await savePhoto(base + '/customs/' + box.dataset.id + '/photo',
-          box.querySelector('.part-photo'), box.querySelector('.part-photo-delete'));
+        await savePhoto(
+          base + '/customs/' + box.dataset.id + '/photo',
+          box.querySelector('.part-photo'),
+          box.querySelector('.part-photo-delete')
+        );
       }
     } catch (error) {
-      await openEditor(editing);                // 保存できた内容を読み直して、写真を選び直せるようにする
+      // 写真の保存に失敗した場合、内容は保存されているので、エディタを再開いて写真を選び直せるようにする
+      await openEditor(editing);
       showNotice('内容は保存しましたが、写真を保存できませんでした：' + error.message);
       return;
     }
 
-    // 保存できたら、愛車のプロフィール画面を開く
+    // 保存完了 → 愛車プロフィール画面に遷移
     location.href = '/card/' + editing.slug;
   } catch (error) {
-    // 空欄を取り除いて1件もなくなっていたら、入力欄を1つ戻す
-    if (customsArea.children.length === 0) addCustom();
+    // エラー時：空になったカスタム欄を1つ戻す
+    if (customsArea.children.length === 0) {
+      addCustom();
+    }
     showNotice(error.message);
   } finally {
     saveButton.disabled = false;
   }
 });
 
-// ===== 編集・削除 =====
+// ===== 編集・削除 ============================================
 
-// 登録済みの車を入力欄に読み込む
+// 保存済みの車情報を入力欄に読み込む（編集モードに切り替え）
 async function openEditor(target) {
-  const car = await api('/api/cars/' + target.slug + '/edit', { headers: { 'X-Edit-Key': target.editKey || '' } });
-  editing = { slug: target.slug, editKey: target.editKey };
-  if (!info.accounts) saveMyCar({ ...editing, title: car.maker + ' ' + car.model });
+  // サーバーから車の完全な情報を取得
+  const car = await api('/api/cars/' + target.slug + '/edit', {
+    headers: { 'X-Edit-Key': target.editKey || '' },
+  });
 
-  for (const el of form.querySelectorAll('[name]')) {
-    if (el.type === 'checkbox') el.checked = Boolean(car[el.name]);
-    else el.value = car[el.name];
+  editing = { slug: target.slug, editKey: target.editKey };
+
+  // ローカルモード時：ブラウザに記憶
+  if (!info.accounts) {
+    saveMyCar({ ...editing, title: car.maker + ' ' + car.model });
   }
+
+  // 入力欄に車情報を入力
+  for (const el of form.querySelectorAll('[name]')) {
+    if (el.type === 'checkbox') {
+      el.checked = Boolean(car[el.name]);
+    } else {
+      el.value = car[el.name];
+    }
+  }
+
+  // 車の写真
   document.getElementById('carPhoto').value = '';
   showPhoto(document.getElementById('carPhotoNow'), car.photo);
+
+  // カスタム情報をクリアして再度読み込む
   customsArea.innerHTML = '';
   car.customs.forEach(addCustom);
 
+  // UI を編集モードに切り替え
   document.getElementById('formTitle').textContent = '愛車の内容を直す';
   saveButton.textContent = '保存する';
-  document.getElementById('newCar').hidden = false;
-  document.getElementById('deleteCar').hidden = false;
+  document.getElementById('newCar').hidden = false;      // 新規登録ボタンを表示
+  document.getElementById('deleteCar').hidden = false;   // 削除ボタンを表示
+
   showMyCars();
-  renderMenu(editing.slug);                     // メニューの行き先をこの車にする
+  renderMenu(editing.slug);  // メニューの行き先をこの車に更新
 }
 
+// 「登録を消す」ボタン
 document.getElementById('deleteCar').addEventListener('click', async () => {
-  if (!confirm('登録を消すと、QRコードを読んでも見られなくなります。元には戻せません。消しますか？')) return;
+  if (!confirm('登録を消すと、QRコードを読んでも見られなくなります。元には戻せません。消しますか？')) {
+    return;
+  }
+
   try {
-    await api('/api/cars/' + editing.slug, { method: 'DELETE', headers: { 'X-Edit-Key': editing.editKey || '' } });
+    // サーバーから車情報を削除
+    await api('/api/cars/' + editing.slug, {
+      method: 'DELETE',
+      headers: { 'X-Edit-Key': editing.editKey || '' },
+    });
+
+    // ローカルメモリから削除
     forgetMyCar(editing.slug);
+
+    // 登録画面に戻る
     location.href = '/';
   } catch (error) {
     showNotice(error.message);
   }
 });
 
-// 「登録した車」の一覧
+// 「登録した車」の一覧を表示
 async function showMyCars() {
   const cars = await myCars();
+
+  // 1台も登録がなければカードを非表示
   document.getElementById('myCarsCard').hidden = cars.length === 0;
+
+  // 一覧の HTML を生成
   document.getElementById('myCars').innerHTML = cars.map((c) =>
     '<li><span>' + escapeHtml(c.title) + '</span>' +
     '<a class="btn small-btn" href="/card/' + escapeHtml(c.slug) + '">見る</a>' +
@@ -218,31 +424,42 @@ async function showMyCars() {
   ).join('');
 }
 
+// 一覧から「編集」ボタンをクリック
 document.getElementById('myCars').addEventListener('click', async (e) => {
   const slug = e.target.dataset.edit;
   if (!slug) return;
+
   const target = (await myCars()).find((c) => c.slug === slug);
   try {
     notice.textContent = '';
     await openEditor(target);
+    // エディタの位置までスムーズスクロール
     form.scrollIntoView({ behavior: 'smooth' });
   } catch (error) {
     showNotice(error.message);
   }
 });
 
-// ===== 最初の準備 =====
+// ===== 初期化 ================================================
 
-// 公開しているかどうかなど（start で読み込む）
+// グローバル状態：編集権限・アカウント情報など
 let info = { canEdit: true, accounts: false, loginId: '' };
 
+// ページ読み込み時の初期化処理
 async function start() {
+  // サーバーから権限・設定を取得
   info = await getInfo();
+
+  // カテゴリ選択肢をサーバーから取得
   categories = await api('/api/categories');
+
+  // 登録済みの車一覧を表示
   showMyCars();
+
+  // ナビゲーションメニューを描画
   renderMenu();
 
-  // 公開しているときは、ログインしているアカウントを出す
+  // 公開モード時：ログイン中のアカウント名を表示
   if (info.accounts) {
     document.getElementById('accountName').textContent = info.loginId;
     document.getElementById('accountBox').hidden = false;

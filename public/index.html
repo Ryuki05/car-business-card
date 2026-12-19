@@ -7,204 +7,259 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<!-- ===== ナビゲーションバー ===== -->
+<!-- 上部のメニューバー。renderMenu() で動的に挿入される -->
 <header id="topbar" class="topbar"></header>
+
 <main>
-<header class="masthead">
-<h1>カー名刺</h1>
-<p class="sub">愛車の仕様とカスタム内容をまとめて、QRコードとリンクで見せられます。</p>
-<span class="badge">峠のガレージ</span>
-</header>
+  <!-- ===== ヘッダー（ロゴ・説明）===== -->
+  <header class="masthead">
+    <h1>カー名刺</h1>
+    <p class="sub">愛車の仕様とカスタム内容をまとめて、QRコードとリンクで見せられます。</p>
+    <span class="badge">峠のガレージ</span>
+  </header>
 
-<div class="card account-box" id="accountBox" hidden>
-<p>ログイン中：<strong id="accountName"></strong></p>
-<button type="button" class="small-btn secondary" id="logoutButton">ログアウト</button>
-</div>
+  <!-- ===== アカウント情報（公開モード・ログイン時）===== -->
+  <!-- ログインしているアカウント名とログアウトボタンを表示 -->
+  <div class="card account-box" id="accountBox" hidden>
+    <p>ログイン中：<strong id="accountName"></strong></p>
+    <button type="button" class="small-btn secondary" id="logoutButton">ログアウト</button>
+  </div>
 
-<div class="card" id="myCarsCard" hidden>
-<h2>登録した車</h2>
-<ul id="myCars" class="my-cars"></ul>
-</div>
+  <!-- ===== 登録済み車一覧 ===== -->
+  <!-- このブラウザ（またはこのアカウント）で登録した車のリスト -->
+  <!-- クリックで編集画面に切り替え -->
+  <div class="card" id="myCarsCard" hidden>
+    <h2>登録した車</h2>
+    <ul id="myCars" class="my-cars"></ul>
+  </div>
 
-<div class="card privacy">
-<h2>個人情報は入力しないでください</h2>
-<ul>
-<li>本名、住所、電話番号、メールアドレス、ナンバープレートの番号は書かないでください。</li>
-<li>写真は、ナンバープレート・人の顔・自宅が分かる背景が写っていないものを選んでください。</li>
-<li>登録した内容は、リンクやQRコードを知っている人なら見られます。</li>
-</ul>
-</div>
+  <!-- ===== 注意事項：個人情報保護 ===== -->
+  <div class="card privacy">
+    <h2>個人情報は入力しないでください</h2>
+    <ul>
+      <li>本名、住所、電話番号、メールアドレス、ナンバープレートの番号は書かないでください。</li>
+      <li>写真は、ナンバープレート・人の顔・自宅が分かる背景が写っていないものを選んでください。</li>
+      <li>登録した内容は、リンクやQRコードを知っている人なら見られます。</li>
+    </ul>
+  </div>
 
-<form id="form" novalidate>
-<div class="card">
-<h2 id="formTitle">愛車を登録する</h2>
-<p class="small"><span class="required">必須</span> の欄は必ず入力してください。</p>
-<div class="grid">
-<label>ニックネーム（本名は入れない）<span class="required">必須</span>
-<input name="ownerName" maxlength="20" autocomplete="off" placeholder="例：峠のS15乗り">
-</label>
-<label>メーカー<span class="required">必須</span>
-<input name="maker" maxlength="40" list="makers" placeholder="例：日産">
-</label>
-<label>車名<span class="required">必須</span>
-<input name="model" maxlength="60" placeholder="例：シルビア">
-</label>
-<label>型式<span class="required">必須</span>
-<input name="katashiki" maxlength="40" placeholder="例：E-S15（車検証の「型式」の欄）">
-</label>
-</div>
-<datalist id="makers">
-<option value="トヨタ"><option value="日産"><option value="ホンダ"><option value="マツダ"><option value="スバル">
-<option value="三菱"><option value="スズキ"><option value="ダイハツ"><option value="レクサス"><option value="いすゞ">
-<option value="BMW"><option value="メルセデス・ベンツ"><option value="アウディ"><option value="フォルクスワーゲン">
-<option value="ポルシェ"><option value="MINI"><option value="フェラーリ"><option value="ランボルギーニ">
-<option value="シボレー"><option value="フォード">
-</datalist>
-</div>
+  <!-- ===== 車情報登録フォーム ===== -->
+  <form id="form" novalidate>
+    <!-- === 基本情報 === -->
+    <div class="card">
+      <h2 id="formTitle">愛車を登録する</h2>
+      <p class="small"><span class="required">必須</span> の欄は必ず入力してください。</p>
+      <div class="grid">
+        <!-- ニックネーム（本名以外） -->
+        <label>ニックネーム（本名は入れない）<span class="required">必須</span>
+          <input name="ownerName" maxlength="20" autocomplete="off" placeholder="例：峠のS15乗り">
+        </label>
+        <!-- メーカー（トヨタ、日産など） -->
+        <label>メーカー<span class="required">必須</span>
+          <input name="maker" maxlength="40" list="makers" placeholder="例：日産">
+        </label>
+        <!-- 車名（シルビア、RX-7など） -->
+        <label>車名<span class="required">必須</span>
+          <input name="model" maxlength="60" placeholder="例：シルビア">
+        </label>
+        <!-- 型式（車検証から） -->
+        <label>型式<span class="required">必須</span>
+          <input name="katashiki" maxlength="40" placeholder="例：E-S15（車検証の「型式」の欄）">
+        </label>
+      </div>
+      <!-- メーカー選択リスト -->
+      <datalist id="makers">
+        <option value="トヨタ"><option value="日産"><option value="ホンダ"><option value="マツダ"><option value="スバル">
+        <option value="三菱"><option value="スズキ"><option value="ダイハツ"><option value="レクサス"><option value="いすゞ">
+        <option value="BMW"><option value="メルセデス・ベンツ"><option value="アウディ"><option value="フォルクスワーゲン">
+        <option value="ポルシェ"><option value="MINI"><option value="フェラーリ"><option value="ランボルギーニ">
+        <option value="シボレー"><option value="フォード">
+      </datalist>
+    </div>
 
-<div class="card">
-<h2>車の仕様</h2>
-<div class="grid">
-<label>年式（西暦）
-<input name="year" maxlength="4" inputmode="numeric" placeholder="例：1999">
-</label>
-<label>グレード
-<input name="grade" maxlength="60" placeholder="例：spec-R">
-</label>
-<label>ボディカラー
-<input name="color" maxlength="40" placeholder="例：ライトニングイエロー">
-</label>
-<label>エンジン型式
-<input name="engine" maxlength="40" placeholder="例：SR20DET">
-</label>
-<label>排気量
-<input name="displacement" maxlength="20" placeholder="例：1998cc">
-</label>
-<label>最高出力
-<input name="power" maxlength="40" placeholder="例：280ps（現車合わせ）">
-</label>
-<label>駆動方式
-<select name="drive">
-<option value="">選んでください</option>
-<option>FF</option><option>FR</option><option>MR</option><option>RR</option><option>4WD</option>
-</select>
-</label>
-<label>ミッション
-<input name="transmission" maxlength="40" placeholder="例：6速MT">
-</label>
-<label>走行距離
-<input name="mileage" maxlength="20" placeholder="例：98,000km">
-</label>
-<label class="full">ひとこと・こだわり
-<textarea name="comment" maxlength="1000" rows="4" placeholder="例：街乗りもサーキットも楽しめる仕様を目指しています"></textarea>
-</label>
-<div class="full">
-<label>車の写真（ナンバープレート・人の顔・自宅が写っていないもの）
-<input type="file" id="carPhoto" accept="image/jpeg,image/png">
-</label>
-<div class="photo-now" id="carPhotoNow" hidden>
-<img alt="今の写真">
-<label class="check"><input type="checkbox" id="carPhotoDelete">この写真を消す</label>
-</div>
-</div>
-</div>
-</div>
+    <!-- === 仕様情報 === -->
+    <div class="card">
+      <h2>車の仕様</h2>
+      <div class="grid">
+        <!-- 年式（西暦） -->
+        <label>年式（西暦）
+          <input name="year" maxlength="4" inputmode="numeric" placeholder="例：1999">
+        </label>
+        <!-- グレード -->
+        <label>グレード
+          <input name="grade" maxlength="60" placeholder="例：spec-R">
+        </label>
+        <!-- ボディカラー -->
+        <label>ボディカラー
+          <input name="color" maxlength="40" placeholder="例：ライトニングイエロー">
+        </label>
+        <!-- エンジン型式 -->
+        <label>エンジン型式
+          <input name="engine" maxlength="40" placeholder="例：SR20DET">
+        </label>
+        <!-- 排気量 -->
+        <label>排気量
+          <input name="displacement" maxlength="20" placeholder="例：1998cc">
+        </label>
+        <!-- 最高出力 -->
+        <label>最高出力
+          <input name="power" maxlength="40" placeholder="例：280ps（現車合わせ）">
+        </label>
+        <!-- 駆動方式 -->
+        <label>駆動方式
+          <select name="drive">
+            <option value="">選んでください</option>
+            <option>FF</option><option>FR</option><option>MR</option><option>RR</option><option>4WD</option>
+          </select>
+        </label>
+        <!-- ミッション -->
+        <label>ミッション
+          <input name="transmission" maxlength="40" placeholder="例：6速MT">
+        </label>
+        <!-- 走行距離 -->
+        <label>走行距離
+          <input name="mileage" maxlength="20" placeholder="例：98,000km">
+        </label>
+        <!-- ひとこと・こだわり -->
+        <label class="full">ひとこと・こだわり
+          <textarea name="comment" maxlength="1000" rows="4" placeholder="例：街乗りもサーキットも楽しめる仕様を目指しています"></textarea>
+        </label>
+        <!-- 車の写真 -->
+        <div class="full">
+          <label>車の写真（ナンバープレート・人の顔・自宅が写っていないもの）
+            <input type="file" id="carPhoto" accept="image/jpeg,image/png">
+          </label>
+          <!-- 既に保存されている写真を表示 -->
+          <div class="photo-now" id="carPhotoNow" hidden>
+            <img alt="今の写真">
+            <label class="check"><input type="checkbox" id="carPhotoDelete">この写真を消す</label>
+          </div>
+        </div>
+      </div>
+    </div>
 
-<div class="card">
-<h2>SNSのリンク</h2>
-<p class="small">プロフィールにボタンで表示します。公開してもよいアカウントだけ入れてください。使わない欄は空のままで大丈夫です。</p>
-<div class="grid">
-<label>Instagram
-<input name="instagram" maxlength="200" type="url" autocomplete="off" placeholder="https://www.instagram.com/…">
-</label>
-<label>X（旧Twitter）
-<input name="x" maxlength="200" type="url" autocomplete="off" placeholder="https://x.com/…">
-</label>
-<label>YouTube
-<input name="youtube" maxlength="200" type="url" autocomplete="off" placeholder="https://www.youtube.com/…">
-</label>
-<label>TikTok
-<input name="tiktok" maxlength="200" type="url" autocomplete="off" placeholder="https://www.tiktok.com/…">
-</label>
-<label>Facebook
-<input name="facebook" maxlength="200" type="url" autocomplete="off" placeholder="https://www.facebook.com/…">
-</label>
-<label>みんカラ
-<input name="minkara" maxlength="200" type="url" autocomplete="off" placeholder="https://minkara.carview.co.jp/…">
-</label>
-<label>その他（ブログなど）
-<input name="sns" maxlength="200" type="url" autocomplete="off" placeholder="https://…">
-</label>
-</div>
-</div>
+    <!-- === SNS リンク === -->
+    <div class="card">
+      <h2>SNSのリンク</h2>
+      <p class="small">プロフィールにボタンで表示します。公開してもよいアカウントだけ入れてください。使わない欄は空のままで大丈夫です。</p>
+      <div class="grid">
+        <label>Instagram
+          <input name="instagram" maxlength="200" type="url" autocomplete="off" placeholder="https://www.instagram.com/…">
+        </label>
+        <label>X（旧Twitter）
+          <input name="x" maxlength="200" type="url" autocomplete="off" placeholder="https://x.com/…">
+        </label>
+        <label>YouTube
+          <input name="youtube" maxlength="200" type="url" autocomplete="off" placeholder="https://www.youtube.com/…">
+        </label>
+        <label>TikTok
+          <input name="tiktok" maxlength="200" type="url" autocomplete="off" placeholder="https://www.tiktok.com/…">
+        </label>
+        <label>Facebook
+          <input name="facebook" maxlength="200" type="url" autocomplete="off" placeholder="https://www.facebook.com/…">
+        </label>
+        <label>みんカラ
+          <input name="minkara" maxlength="200" type="url" autocomplete="off" placeholder="https://minkara.carview.co.jp/…">
+        </label>
+        <label>その他（ブログなど）
+          <input name="sns" maxlength="200" type="url" autocomplete="off" placeholder="https://…">
+        </label>
+      </div>
+    </div>
 
-<div class="card">
-<h2>カスタム内容</h2>
-<p class="small">パーツ1つにつき1件入力します。分かる欄だけで大丈夫です。</p>
-<div id="customs"></div>
-<button type="button" id="addCustom" class="secondary">＋ カスタムを追加する</button>
-<label class="check"><input type="checkbox" name="showPrice">費用を公開ページにも表示する</label>
-</div>
+    <!-- === カスタム情報 === -->
+    <div class="card">
+      <h2>カスタム内容</h2>
+      <p class="small">パーツ1つにつき1件入力します。分かる欄だけで大丈夫です。</p>
+      <!-- カスタム欄をここに追加（index.js で動的に生成） -->
+      <div id="customs"></div>
+      <!-- 「カスタムを追加」ボタン -->
+      <button type="button" id="addCustom" class="secondary">＋ カスタムを追加する</button>
+      <!-- 費用公開チェック -->
+      <label class="check"><input type="checkbox" name="showPrice">費用を公開ページにも表示する</label>
+    </div>
 
-<p id="notice" class="notice" role="alert"></p>
-<div class="button-row">
-<button type="submit" id="save">登録する</button>
-<a href="/" class="btn secondary" id="newCar" hidden>別の車を新しく登録する</a>
-<button type="button" id="deleteCar" class="danger" hidden>この車の登録を消す</button>
-</div>
-</form>
+    <!-- === 通知・ボタン === -->
+    <!-- 保存結果やエラーメッセージを表示 -->
+    <p id="notice" class="notice" role="alert"></p>
+    <div class="button-row">
+      <button type="submit" id="save">登録する</button>
+      <!-- 編集時のみ表示：別の車を追加するボタン -->
+      <a href="/" class="btn secondary" id="newCar" hidden>別の車を新しく登録する</a>
+      <!-- 編集時のみ表示：この車を削除するボタン -->
+      <button type="button" id="deleteCar" class="danger" hidden>この車の登録を消す</button>
+    </div>
+  </form>
 </main>
 
-<!-- カスタム1件ぶんの入力欄のひな形。追加するたびにこれをコピーする -->
+<!-- ===== カスタム1件分の入力欄テンプレート ===== -->
+<!-- addCustom() 関数でこのテンプレートをクローンして複数追加される -->
 <template id="customTemplate">
-<fieldset class="custom">
-<legend></legend>
-<div class="grid">
-<label>カテゴリ<span class="required">必須</span>
-<select data-key="category"></select>
-</label>
-<label>パーツ名<span class="required">必須</span>
-<input data-key="partName" maxlength="80" placeholder="例：車高調">
-</label>
-<label>ブランド・メーカー
-<input data-key="brand" maxlength="60" placeholder="例：TEIN">
-</label>
-<label>商品名・品番
-<input data-key="partNumber" maxlength="60" placeholder="例：FLEX Z">
-</label>
-<label class="full">サイズ・仕様・セッティング
-<input data-key="spec" maxlength="200" placeholder="例：F 8kg/mm・R 6kg/mm、車高 -40mm">
-</label>
-<label>取付日
-<input data-key="installedOn" type="date">
-</label>
-<label>費用（円）
-<input data-key="price" maxlength="9" inputmode="numeric" placeholder="例：120000">
-</label>
-<label class="full">取付店（自分で付けた場合は DIY）
-<input data-key="shop" maxlength="80" placeholder="例：DIY">
-</label>
-<label class="full">詳しい内容（選んだ理由、加工したところ、使ってみた感想など。個人情報は書かない）
-<textarea data-key="memo" maxlength="2000" rows="4"></textarea>
-</label>
-<div class="full">
-<label>パーツの写真
-<input type="file" class="part-photo" accept="image/jpeg,image/png">
-</label>
-<div class="photo-now" hidden>
-<img alt="今の写真">
-<label class="check"><input type="checkbox" class="part-photo-delete">この写真を消す</label>
-</div>
-</div>
-</div>
-<div class="button-row">
-<button type="button" class="small-btn secondary" data-action="up">↑ 上へ</button>
-<button type="button" class="small-btn secondary" data-action="down">↓ 下へ</button>
-<button type="button" class="small-btn danger" data-action="remove">この項目を消す</button>
-</div>
-</fieldset>
+  <fieldset class="custom">
+    <legend></legend>
+    <div class="grid">
+      <!-- カテゴリ（エンジン、ホイールなど） -->
+      <label>カテゴリ<span class="required">必須</span>
+        <select data-key="category"></select>
+      </label>
+      <!-- パーツ名 -->
+      <label>パーツ名<span class="required">必須</span>
+        <input data-key="partName" maxlength="80" placeholder="例：車高調">
+      </label>
+      <!-- ブランド・メーカー -->
+      <label>ブランド・メーカー
+        <input data-key="brand" maxlength="60" placeholder="例：TEIN">
+      </label>
+      <!-- 商品名・品番 -->
+      <label>商品名・品番
+        <input data-key="partNumber" maxlength="60" placeholder="例：FLEX Z">
+      </label>
+      <!-- サイズ・仕様・セッティング -->
+      <label class="full">サイズ・仕様・セッティング
+        <input data-key="spec" maxlength="200" placeholder="例：F 8kg/mm・R 6kg/mm、車高 -40mm">
+      </label>
+      <!-- 取付日 -->
+      <label>取付日
+        <input data-key="installedOn" type="date">
+      </label>
+      <!-- 費用（円） -->
+      <label>費用（円）
+        <input data-key="price" maxlength="9" inputmode="numeric" placeholder="例：120000">
+      </label>
+      <!-- 取付店 -->
+      <label class="full">取付店（自分で付けた場合は DIY）
+        <input data-key="shop" maxlength="80" placeholder="例：DIY">
+      </label>
+      <!-- 詳しい内容 -->
+      <label class="full">詳しい内容（選んだ理由、加工したところ、使ってみた感想など。個人情報は書かない）
+        <textarea data-key="memo" maxlength="2000" rows="4"></textarea>
+      </label>
+      <!-- パーツの写真 -->
+      <div class="full">
+        <label>パーツの写真
+          <input type="file" class="part-photo" accept="image/jpeg,image/png">
+        </label>
+        <!-- 既に保存されている写真を表示 -->
+        <div class="photo-now" hidden>
+          <img alt="今の写真">
+          <label class="check"><input type="checkbox" class="part-photo-delete">この写真を消す</label>
+        </div>
+      </div>
+    </div>
+    <!-- 順序変更・削除ボタン -->
+    <div class="button-row">
+      <button type="button" class="small-btn secondary" data-action="up">↑ 上へ</button>
+      <button type="button" class="small-btn secondary" data-action="down">↓ 下へ</button>
+      <button type="button" class="small-btn danger" data-action="remove">この項目を消す</button>
+    </div>
+  </fieldset>
 </template>
 
+<!-- ===== スクリプト読み込み ===== -->
+<!-- common.js：全画面で共通の関数・定数 -->
 <script src="/common.js"></script>
+<!-- index.js：このページの動作制御 -->
 <script src="/index.js"></script>
 </body>
 </html>

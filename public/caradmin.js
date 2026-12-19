@@ -1,100 +1,241 @@
-// caradmin.html（管理画面）の動き
+// =====================================================================
+//  caradmin.js  管理画面（caradmin.html）の動作制御
+// =====================================================================
+
+// ===== 定数・設定 ============================================
+
+// 管理画面用の API エンドポイント基底 URL
 const BASE = '/Caradmin/api';
+
+// ===== DOM 要素の参照 ==========================================
+
+// メッセージ表示エリア
 const notice = document.getElementById('notice');
+
+// DOM 取得のショートカット関数
 const $ = (id) => document.getElementById(id);
 
+// ===== ユーティリティ関数 ========================================
+
+// メッセージを通知エリアに表示して、そこまでスクロール
 function showNotice(message) {
   notice.textContent = message;
   notice.scrollIntoView({ block: 'center' });
 }
 
-// 日付（2026-12-05T01:23:45.000Z）を「2026/12/5」の形にする
+// ISO 8601 形式の日付文字列を、日本語の日付形式に変換
+// 例：2026-12-05T01:23:45.000Z → "2026/12/5"
+// iso：ISO 形式の日付文字列（null/空なら空文字を返す）
 function day(iso) {
   return iso ? new Date(iso).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) : '';
 }
 
+// JSON 送信時の HTTP ヘッダ
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
-// アカウントと車の一覧を読んで表を作る。ログインしていなければログインの欄を出す
+// ===== ダッシュボード読み込み ==================================
+
+// サーバーからアカウント・車の一覧を取得して、管理画面の表を再構築
+// ログインしていなければ、ログイン画面を表示
 async function load() {
+  // サーバーから管理データを取得
   const res = await fetch(BASE + '/data');
+
+  // 認証エラー（401）：ログインが必要
   if (res.status === 401) {
+    // 管理画面を非表示にしてログインフォームを表示
     $('dashboard').hidden = true;
     $('loginForm').hidden = false;
     return;
   }
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '読み込めませんでした');
 
+  // JSON をパース
+  const data = await res.json();
+
+  // その他のエラー：メッセージを表示
+  if (!res.ok) {
+    throw new Error(data.error || '読み込めませんでした');
+  }
+
+  // ログイン成功：ダッシュボードを表示
   $('loginForm').hidden = true;
   $('dashboard').hidden = false;
+
+  // ===== ユーザー統計 ===================================================
+
+  // アカウント総数・車の登録総数を表示
   $('userCount').textContent = data.users.length;
   $('carCount').textContent = data.cars.length;
 
+  // ===== ユーザー一覧テーブル ============================================
+
+  // アカウント情報を表の行に変換して、HTML で表示
   $('users').innerHTML = data.users.map((u) =>
-    '<tr><td>' + escapeHtml(u.loginId) + '</td><td>' + day(u.createdAt) + '</td><td>' + u.cars + '台</td>' +
-    '<td class="actions">' +
-    '<button type="button" class="small-btn secondary" data-reset="' + u.id + '" data-name="' + escapeHtml(u.loginId) + '">パスワードを決め直す</button>' +
-    '<button type="button" class="small-btn danger" data-user="' + u.id + '" data-name="' + escapeHtml(u.loginId) + '">消す</button>' +
-    '</td></tr>'
+    '<tr>' +
+      '<td>' + escapeHtml(u.loginId) + '</td>' +  // ログイン ID
+      '<td>' + day(u.createdAt) + '</td>' +        // アカウント作成日
+      '<td>' + u.cars + '台</td>' +                 // 登録している車の台数
+      '<td class="actions">' +
+        '<button type="button" class="small-btn secondary" ' +
+        'data-reset="' + u.id + '" ' +
+        'data-name="' + escapeHtml(u.loginId) + '">パスワードを決め直す</button>' +
+        '<button type="button" class="small-btn danger" ' +
+        'data-user="' + u.id + '" ' +
+        'data-name="' + escapeHtml(u.loginId) + '">消す</button>' +
+      '</td>' +
+    '</tr>'
   ).join('') || '<tr><td colspan="4">まだありません</td></tr>';
 
+  // ===== 車一覧テーブル ================================================
+
+  // 登録されている全ての車をリストアップ
   $('cars').innerHTML = data.cars.map((c) =>
-    '<tr><td>' + escapeHtml(c.maker + ' ' + c.model) + '</td><td>' + escapeHtml(c.ownerName) + '</td>' +
-    '<td>' + (c.loginId ? escapeHtml(c.loginId) : '<span class="small">なし</span>') + '</td>' +
-    '<td>' + c.customs + '件</td><td>' + day(c.updatedAt) + '</td>' +
-    '<td class="actions">' +
-    '<a class="btn small-btn secondary" target="_blank" rel="noopener" href="/card/' + encodeURIComponent(c.slug) + '">見る</a>' +
-    '<button type="button" class="small-btn danger" data-car="' + escapeHtml(c.slug) + '" data-name="' + escapeHtml(c.maker + ' ' + c.model) + '">消す</button>' +
-    '</td></tr>'
+    '<tr>' +
+      '<td>' + escapeHtml(c.maker + ' ' + c.model) + '</td>' +  // メーカー・車名
+      '<td>' + escapeHtml(c.ownerName) + '</td>' +               // オーナー名
+      '<td>' +
+        // ログイン ID（ローカルモードは「なし」と表示）
+        (c.loginId ? escapeHtml(c.loginId) : '<span class="small">なし</span>') +
+      '</td>' +
+      '<td>' + c.customs + '件</td>' +                           // カスタム件数
+      '<td>' + day(c.updatedAt) + '</td>' +                      // 最終更新日
+      '<td class="actions">' +
+        // プロフィール見る
+        '<a class="btn small-btn secondary" target="_blank" rel="noopener" ' +
+        'href="/card/' + encodeURIComponent(c.slug) + '">見る</a>' +
+        // 削除
+        '<button type="button" class="small-btn danger" ' +
+        'data-car="' + escapeHtml(c.slug) + '" ' +
+        'data-name="' + escapeHtml(c.maker + ' ' + c.model) + '">消す</button>' +
+      '</td>' +
+    '</tr>'
   ).join('') || '<tr><td colspan="6">まだありません</td></tr>';
 }
 
+// ===== ログイン処理 ==========================================
+
+// ログインフォーム送信
 $('loginForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
+  e.preventDefault();  // ページ再読み込みを防止
+
   notice.textContent = '';
+
+  // フォームデータを JavaScript オブジェクトに変換
   const data = Object.fromEntries(new FormData(e.target));
+
   try {
-    await api(BASE + '/login', { method: 'POST', headers: jsonHeaders, body: JSON.stringify(data) });
+    // サーバーに ログイン情報を送信
+    await api(BASE + '/login', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(data),
+    });
+
+    // ログイン成功：フォームをリセット
     e.target.reset();
+
+    // ダッシュボードを再読み込み
     await load();
   } catch (error) {
     showNotice(error.message);
   }
 });
 
+// ===== ログアウト処理 ========================================
+
+// 「ログアウト」ボタン
 $('logout').addEventListener('click', async () => {
+  // ログアウト API を呼び出し（エラーは無視）
   await api(BASE + '/logout', { method: 'POST' }).catch(() => {});
+
+  // ページを再読み込みしてログイン画面に戻す
   location.reload();
 });
 
-$('reload').addEventListener('click', () => load().catch((error) => showNotice(error.message)));
+// ===== リロードボタン ========================================
 
-// 表の中のボタン
+// 「データを更新」ボタン：テーブルを再読み込み
+$('reload').addEventListener('click', () => {
+  load().catch((error) => showNotice(error.message));
+});
+
+// ===== 管理操作（ユーザー・車の削除、パスワードリセット） ========
+
+// テーブル内のボタン（削除・パスワードリセット等）
 document.addEventListener('click', async (e) => {
-  const button = e.target.closest('button[data-user], button[data-car], button[data-reset]');
+  // クリックされたボタンが管理操作ボタンかを判定
+  const button = e.target.closest(
+    'button[data-user], button[data-car], button[data-reset]'
+  );
   if (!button) return;
+
+  // ボタンのデータ属性から対象の名前を取得
   const name = button.dataset.name;
+
   notice.textContent = '';
+
   try {
+    // ===== ユーザー削除 ===================================================
+
     if (button.dataset.user) {
-      if (!confirm('アカウント「' + name + '」と、その車を全部消します。元には戻せません。消しますか？')) return;
-      await api(BASE + '/users/' + button.dataset.user, { method: 'DELETE' });
-    } else if (button.dataset.car) {
-      if (!confirm('「' + name + '」を消します。QRコードを読んでも見られなくなります。消しますか？')) return;
-      await api(BASE + '/cars/' + encodeURIComponent(button.dataset.car), { method: 'DELETE' });
-    } else {
-      const password = prompt('「' + name + '」の新しいパスワード（8文字以上）');
-      if (!password) return;
-      await api(BASE + '/users/' + button.dataset.reset + '/password', {
-        method: 'POST', headers: jsonHeaders, body: JSON.stringify({ password }),
+      // 確認ダイアログを表示（キャンセルなら処理を中止）
+      if (!confirm(
+        'アカウント「' + name + '」と、その車を全部消します。' +
+        '元には戻せません。消しますか？'
+      )) {
+        return;
+      }
+
+      // サーバーに削除リクエスト
+      await api(BASE + '/users/' + button.dataset.user, {
+        method: 'DELETE',
       });
-      showNotice('「' + name + '」のパスワードを決め直しました。本人に伝えてください。');
     }
+    // ===== 車削除 ==================================================
+
+    else if (button.dataset.car) {
+      // 確認ダイアログを表示（キャンセルなら処理を中止）
+      if (!confirm(
+        '「' + name + '」を消します。' +
+        'QRコードを読んでも見られなくなります。消しますか？'
+      )) {
+        return;
+      }
+
+      // サーバーに削除リクエスト
+      await api(BASE + '/cars/' + encodeURIComponent(button.dataset.car), {
+        method: 'DELETE',
+      });
+    }
+    // ===== パスワードリセット =============================================
+
+    else {
+      // プロンプトでユーザーに新しいパスワードを入力させる
+      const password = prompt('「' + name + '」の新しいパスワード（8文字以上）');
+      if (!password) return;  // キャンセルなら中止
+
+      // サーバーにパスワードリセットリクエスト
+      await api(BASE + '/users/' + button.dataset.reset + '/password', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ password }),
+      });
+
+      // 成功メッセージを表示
+      showNotice(
+        '「' + name + '」のパスワードを決め直しました。本人に伝えてください。'
+      );
+    }
+
+    // 操作完了後、テーブルを再読み込み
     await load();
   } catch (error) {
     showNotice(error.message);
   }
 });
 
+// ===== 初期化 ================================================
+
+// ページ読み込み時にダッシュボードを初期化
+// ログインしていなければ、ログインフォームを表示
 load().catch((error) => showNotice(error.message));

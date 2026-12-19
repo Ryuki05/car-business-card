@@ -1,189 +1,423 @@
 /* =====================================================================
-   style.css  画面の見た目と、名刺の印刷の見た目
-   テーマは夜のガレージ（シャッター、上からの明かり、床の注意線）
-   年上の人も使うので、文字は大きめ、飾りは控えめにする
+   style.css - 画面の見た目と、名刺の印刷の見た目
+
+   テーマ：夜のガレージ（シャッター、上からの明かり、床の注意線）
+   特性：年上の人も使うので、文字は大きめ、飾りは控えめにする
+   対応：スマホ・タブレット・パソコン、画面表示と名刺・PDF印刷の両対応
+
+   構成：
+   1. CSS 変数（色・フォント定義）
+   2. 基本スタイル（要素リセット・html, body, main）
+   3. ガレージ風デザイン（masthead, topbar, card）
+   4. フォーム制御（入力欄、ボタン）
+   5. ページコンテンツ（プロフィール、仕様表、カスタム）
+   6. 名刺・PDF 印刷（meishi, sheet）
+   7. レスポンシブデザイン（スマホ、タブレット、印刷時）
    ===================================================================== */
 
-/* 色と文字はここでまとめて決める */
+/* ===== CSS 変数（色とフォント定義） ===== */
 :root {
+  /* 画面背景色。ガレージの壁のような暗いグレー */
   --bg: #121316;
-  --card: #1d1f24;      /* 工具箱の鉄板の色 */
+  /* カード背景。工具箱の鉄板をイメージ */
+  --card: #1d1f24;
+  /* 入力欄などの背景色 */
   --field: #111216;
+  /* テキスト色。明るいグレー。背景との対比で読みやすい */
   --text: #ececee;
+  /* 補助的なテキスト色。薄めのグレー */
   --muted: #b4b6bd;
+  /* 枠線色 */
   --line: #383b43;
+  /* アクセント色。赤。ボタンや見出し、警告などに使用 */
   --red: #c8202c;
-  --yellow: #e9c25a;    /* 明かりの色 */
-  /* 筆で書いたような文字。入っていなければ明朝体になる */
+  /* ハイライト色。黄色。ガレージの上からの明かりをイメージ */
+  --yellow: #e9c25a;
+  /* 筆で書いたような文字。入っていなければ明朝体にフォールバック */
+  /* 看板や見出しに使って、ガレージの雰囲気を強調 */
   --brush: "HGP行書体", "HG行書体", "Hiragino Mincho ProN", "Yu Mincho", serif;
-  /* 見出し用の太い文字 */
+  /* 見出し用の太いゴシック体。重みを出す */
   --heavy: "HGS創英角ｺﾞｼｯｸUB", "HG創英角ゴシックUB", "Hiragino Kaku Gothic StdN", "BIZ UDGothic", "Yu Gothic", sans-serif;
 }
 
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }   /* hidden を付けた部品は必ず隠す */
-html { color-scheme: dark; font-size: 17px; }
 
+/* ===== 基本スタイル ===== */
+/* すべての要素に border-box を適用。サイズ計算を簡潔にする */
+* { box-sizing: border-box; }
+
+/* hidden属性が付いた要素は絶対に表示しない。!important で上書き防止 */
+[hidden] { display: none !important; }
+
+/* HTML 全体の基本設定 */
+html {
+  /* ダークモードの設定。UI の色合いもダークに統一 */
+  color-scheme: dark;
+  /* ベースのフォントサイズ。これに対して他の要素が em で相対指定 */
+  font-size: 17px;
+}
+
+/* body のスタイル。画面全体の背景と基本テキスト設定 */
 body {
+  /* デフォルトのマージン・パディングをリセット */
   margin: 0;
+  /* 下に余白を作る（スクロール領域を確保） */
   padding: 0 12px 48px;
+  /* 画面いっぱい高さを確保 */
   min-height: 100vh;
-  /* コンクリートの壁。大きな板の継ぎ目をうすく入れる */
+  
+  /* 背景のパターン。3層の linear-gradient で、ガレージの壁の質感を再現 */
+  /* 層1（90度）：大きな板の継ぎ目を縦に（右側のライン） */
+  /* 層2（180度）：大きな板の継ぎ目を横に（下側のライン） */
+  /* 層3：ベース色 */
   background:
     repeating-linear-gradient(90deg, transparent 0 239px, rgba(0, 0, 0, .35) 239px 240px),
     repeating-linear-gradient(180deg, transparent 0 179px, rgba(0, 0, 0, .35) 179px 180px),
     var(--bg);
+  
+  /* テキスト色。変数で統一管理 */
   color: var(--text);
+  /* フォントファミリー。システムフォントで軽量化＆読みやすさを確保 */
   font-family: system-ui, -apple-system, "Segoe UI", "Yu Gothic UI", sans-serif;
+  /* 行間。テキスト可読性を高める */
   line-height: 1.7;
 }
-main { max-width: 860px; margin: 0 auto; }
-a { color: var(--yellow); }
-img { max-width: 100%; }
-.small { color: var(--muted); font-size: .9rem; }
-h1, h2, h3, h4 { color: #fff; line-height: 1.3; }
-h1 { font-family: var(--heavy); }   /* 小さい見出しは、読みやすいふつうの文字にする */
 
-/* ===== 画面の一番上（ガレージの中） ===== */
+/* main 要素の最大幅と中央配置 */
+main {
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+/* リンク色。黄色で目立たせる */
+a { color: var(--yellow); }
+
+/* 画像は最大幅を 100% に。コンテナに合わせて自動縮小 */
+img { max-width: 100%; }
+
+/* 小さいテキスト。補助情報など */
+.small {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+/* 見出し共通スタイル。白色・行間を短縮して見出しらしく */
+h1, h2, h3, h4 {
+  color: #fff;
+  line-height: 1.3;
+}
+
+/* h1 は太いゴシック体。重みを出す */
+h1 { font-family: var(--heavy); }
+
+
+/* ===== masthead（ページ最上部のヘッダー） ===== */
+/* ガレージの入り口に置かれた看板のようなイメージ */
 .masthead {
+  /* 位置・レイアウト */
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  
+  /* マージン・パディング */
   margin: 0 0 24px;
   padding: 28px 24px 24px;
-  /* 上から順に：床の注意線（黄色と黒のしま）、上からの明かり、シャッターの横じま */
+  
+  /* 複雑な背景パターン */
+  /* 層1：床の注意線（黄黒のしま）下部に配置 */
+  /* 層2：上からの明かり（楕円グラデーション） */
+  /* 層3：シャッターの横じま模様 */
   background:
     repeating-linear-gradient(135deg, #b8952f 0 12px, #14151a 12px 24px) bottom / 100% 8px no-repeat,
     radial-gradient(ellipse 60% 90% at 72% 0, rgba(255, 205, 120, .24), transparent 70%),
     repeating-linear-gradient(180deg, #2b2d33 0 2px, #222429 2px 18px, #15161a 18px 20px);
+  
+  /* 枠線 */
   border: 1px solid var(--line);
   border-top: none;
 }
+
+/* masthead 内の h1 */
 .masthead h1 {
+  /* マージン・パディング */
   margin: 10px 0 0;
-  padding-right: .15em;            /* 斜めの文字の右はしが切れないようにする */
+  /* 右の斜めの文字がはみ出さないようにスペースを確保 */
+  padding-right: .15em;
+  
+  /* 文字サイズ。画面幅に応じて最小 2.6rem から最大 4.4rem */
   font-size: clamp(2.6rem, 10vw, 4.4rem);
+  /* 斜体で勢いを出す */
   font-style: italic;
+  /* 文字間隔を広げて高級感を演出 */
   letter-spacing: .02em;
+  /* 赤い影を付けて 3D 効果 */
   text-shadow: 3px 3px 0 var(--red);
 }
-.sub { max-width: 21em; margin: 10px 0 0; font-size: .95rem; text-shadow: 0 1px 3px #000; }
-/* 筆文字の看板 */
+
+/* masthead の説明文（.sub） */
+.sub {
+  /* 最大幅を制限して可読性を確保 */
+  max-width: 21em;
+  /* マージン・パディング */
+  margin: 10px 0 0;
+  /* フォント */
+  font-size: .95rem;
+  /* テキスト影を付けて読みやすく */
+  text-shadow: 0 1px 3px #000;
+}
+
+/* 筆文字の看板（.badge）。ガレージの装飾 */
 .badge {
-  order: -1;                       /* タイトルより上に出す */
+  /* h1 より上に配置するため、flex order を使用 */
+  order: -1;
+  /* パディング */
   padding: 2px 14px;
+  /* 左に赤い線を引く */
   border-left: 4px solid var(--red);
+  /* 背景は透明感のある黒 */
   background: rgba(0, 0, 0, .55);
+  /* 文字色は黄色で目立たせる */
   color: var(--yellow);
+  /* 筆文字フォント */
   font-family: var(--brush);
+  /* 看板らしい大きさ */
   font-size: 1.25rem;
+  /* 文字間隔を広げて高級感 */
   letter-spacing: .2em;
 }
 
-/* ===== 上のバーとハンバーガーメニュー ===== */
+
+/* ===== topbar（上部のナビゲーションバー） ===== */
 .topbar {
-  position: sticky;                /* スクロールしても上に残る */
+  /* 位置固定。スクロール時も上に残る */
+  position: sticky;
   top: 0;
   z-index: 10;
+  
+  /* レイアウト。左側にロゴ、右側にメニューボタン */
   display: flex;
   justify-content: space-between;
   align-items: center;
+  
+  /* サイズ制約。main と同じ最大幅を持つ */
   max-width: 860px;
   min-height: 64px;
+  
+  /* マージン・パディング */
   margin: 0 auto 12px;
   padding: 8px 0;
+  
+  /* スタイル */
   background: var(--bg);
   border-bottom: 2px solid var(--red);
 }
-.topbar .brand { color: #fff; font-family: var(--heavy); font-style: italic; font-size: 1.4rem; text-decoration: none; text-shadow: 2px 2px 0 var(--red); }
-.menu-button { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #353841; border-color: #646976; }
-/* 3本線 */
+
+/* ロゴテキスト。topbar 内 */
+.topbar .brand {
+  color: #fff;
+  font-family: var(--heavy);
+  font-style: italic;
+  font-size: 1.4rem;
+  text-decoration: none;
+  text-shadow: 2px 2px 0 var(--red);
+}
+
+/* ハンバーガーメニューボタン */
+.menu-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  background: #353841;
+  border-color: #646976;
+}
+
+/* ハンバーガーメニューの 3 本線（.bars） */
+/* 白い線 3 本を縦に配置 */
 .menu-button .bars {
   width: 22px;
   height: 16px;
+  /* linear-gradient で上・中・下の線を描く */
   background: linear-gradient(#fff 0 3px, transparent 3px 6.5px, #fff 6.5px 9.5px, transparent 9.5px 13px, #fff 13px);
 }
+
+/* メニュー（ドロップダウン） */
 .menu {
+  /* 位置。topbar の下に絶対配置 */
   position: absolute;
   top: 100%;
   right: 0;
+  
+  /* サイズ。画面幅に応じて最小 300px、最大 100% */
   width: min(300px, 100%);
   max-height: calc(100vh - 80px);
   overflow-y: auto;
+  
+  /* リストのデフォルトをリセット */
   margin: 0;
   padding: 6px 0;
   list-style: none;
+  
+  /* スタイル */
   background: var(--card);
   border: 1px solid var(--line);
   box-shadow: 0 10px 24px rgba(0, 0, 0, .6);
 }
-.menu a { display: block; padding: 14px 18px; border-left: 4px solid transparent; color: #fff; font-weight: 700; text-decoration: none; }
-.menu a:hover, .menu a:focus-visible { background: var(--field); }
-.menu a[aria-current="page"] { border-left-color: var(--red); color: var(--yellow); }
 
-/* 個人情報の注意 */
-.privacy { border-color: var(--yellow); }
-.privacy ul { margin: 0; padding-left: 1.3em; }
+/* メニュー内のリンク */
+.menu a {
+  display: block;
+  padding: 14px 18px;
+  border-left: 4px solid transparent;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
 
-/* SNSのボタン */
-.sns-links { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 14px 0; }
+/* メニューリンクのホバー・フォーカス状態 */
+.menu a:hover, .menu a:focus-visible {
+  background: var(--field);
+}
+
+/* 現在のページへのリンク */
+.menu a[aria-current="page"] {
+  border-left-color: var(--red);
+  color: var(--yellow);
+}
+
+/* 個人情報（プライバシー）注意の枠 */
+.privacy {
+  border-color: var(--yellow);
+}
+
+.privacy ul {
+  margin: 0;
+  padding-left: 1.3em;
+}
+
+/* SNS リンクの行。フレックスで複数並ぶ */
+.sns-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 14px 0;
+}
+
+/* SNS リンクが空だと非表示 */
 .sns-links:empty { display: none; }
 
-/* ===== 箱と見出し ===== */
+
+/* ===== card（コンテンツボックス） ===== */
+/* 工具箱の鉄板をイメージした、メインのコンテンツ領域 */
 .card {
+  /* マージン・パディング */
   margin-bottom: 20px;
   padding: 24px;
-  /* 四すみに鉄板を留めるネジを描く */
+  
+  /* 複雑な背景パターン */
+  /* 層1-4：四隅に「ネジ」の装飾を描く */
+  /* - radial-gradient で円形の金属光沢を表現 */
+  /* - 各コーナーに配置（left/right と top/bottom の組み合わせ） */
+  /* 層5：ベース色 */
   background:
     radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) left 4px top 4px / 14px 14px no-repeat,
     radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) right 4px top 4px / 14px 14px no-repeat,
     radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) left 4px bottom 4px / 14px 14px no-repeat,
     radial-gradient(circle, #8a8d95 0 2px, #08090b 3px 4px, transparent 5px) right 4px bottom 4px / 14px 14px no-repeat,
     var(--card);
+  
+  /* 枠線 */
   border: 1px solid var(--line);
   border-radius: 4px;
+  /* 影を付けて浮かせる */
   box-shadow: 0 6px 18px rgba(0, 0, 0, .4);
 }
+
+/* card 内の h2（見出し） */
 h2 {
+  /* マージン・パディング */
   margin: 0 0 18px;
   padding-bottom: 8px;
+  /* 下に線を引く */
   border-bottom: 1px solid var(--line);
+  /* フォント */
   font-size: 1.35rem;
   font-style: italic;
 }
-/* 見出しの左の赤い斜めの2本線 */
+
+/* h2 の左に赤い斜めの 2 本線を描く（::before） */
 h2::before {
   content: "";
   display: inline-block;
+  /* サイズ */
   width: 18px;
   height: .9em;
+  /* 間隔 */
   margin-right: 10px;
+  /* 2 本の赤い線を縦に配置 */
   background: linear-gradient(90deg, var(--red) 0 7px, transparent 7px 11px, var(--red) 11px);
+  /* 斜めに傾ける */
   transform: skewX(-18deg);
 }
 
-/* ===== 入力欄 ===== */
-.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+
+/* ===== フォーム（入力欄・選択肢・テキストエリア） ===== */
+/* 2 列グリッドレイアウト */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 16px;
+}
+
+/* グリッド内で 2 列にまたがるアイテム */
 .full { grid-column: 1 / -1; }
-label { display: block; font-size: .95rem; font-weight: 700; }
+
+/* label タグ。入力欄の説明文 */
+label {
+  display: block;
+  font-size: .95rem;
+  font-weight: 700;
+}
+
+/* 入力欄・選択欄・テキストエリア（input, select, textarea） */
 input, select, textarea {
   display: block;
   width: 100%;
+  /* マージン・パディング */
   margin-top: 6px;
   padding: 12px;
+  /* 枠線と背景 */
   border: 1px solid #5c606b;
   border-radius: 4px;
   background: var(--field);
   color: var(--text);
+  /* フォント。inherit で親要素に合わせる */
   font: inherit;
   font-weight: 400;
-  font-size: 1rem;            /* 小さいと iPhone が入力時に勝手に拡大する */
+  /* 重要：iPhone の自動ズーム防止。フォントサイズ 16px 未満だと拡大されるので 1rem（17px）に統一 */
+  font-size: 1rem;
 }
-input:focus, select:focus, textarea:focus { outline: 3px solid var(--yellow); outline-offset: 1px; }
+
+/* 入力欄のフォーカス状態（黄色い枠） */
+input:focus, select:focus, textarea:focus {
+  outline: 3px solid var(--yellow);
+  outline-offset: 1px;
+}
+
+/* プレースホルダー色 */
 ::placeholder { color: #868993; }
+
+/* テキストエリアのリサイズ制御。垂直方向のみ可能 */
 textarea { resize: vertical; }
-input[type="file"] { padding: 10px; border-style: dashed; cursor: pointer; }
+
+/* ファイル入力。破線の枠で視覚的に区別 */
+input[type="file"] {
+  padding: 10px;
+  border-style: dashed;
+  cursor: pointer;
+}
+
+/* ファイル選択ボタン */
 input[type="file"]::file-selector-button {
   margin-right: 12px;
   padding: 8px 16px;
@@ -196,8 +430,27 @@ input[type="file"]::file-selector-button {
   font-weight: 700;
   cursor: pointer;
 }
-.check { display: flex; align-items: center; gap: 10px; margin-top: 14px; cursor: pointer; }
-.check input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--red); }
+
+/* チェックボックス・ラジオボタンの行 */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  cursor: pointer;
+}
+
+/* チェックボックスのサイズ調整と色 */
+.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  /* チェック時の色 */
+  accent-color: var(--red);
+}
+
+/* 必須表示のバッジ */
 .required {
   display: inline-block;
   margin-left: 8px;
@@ -208,212 +461,613 @@ input[type="file"]::file-selector-button {
   font-size: .75rem;
 }
 
-/* カスタム1件ぶん */
+
+/* ===== カスタム項目（1 件分） ===== */
+/*編集画面で追加された、ユーザー定義のカスタム項目 */
 .custom {
   min-width: 0;
   margin: 0 0 18px;
   padding: 18px;
   border: 1px solid var(--line);
+  /* 左に赤い縦線を引いて視覚的に強調 */
   border-left: 4px solid var(--red);
   border-radius: 4px;
 }
-.custom legend { padding: 0 10px; color: var(--yellow); font-weight: 800; }
-.photo-now img { display: block; max-height: 150px; margin-top: 10px; border-radius: 3px; }
 
-/* ===== ボタン ===== */
+/* カスタム項目の legend（タイトル） */
+.custom legend {
+  padding: 0 10px;
+  color: var(--yellow);
+  font-weight: 800;
+}
+
+/* 現在の写真を表示 */
+.photo-now img {
+  display: block;
+  max-height: 150px;
+  margin-top: 10px;
+  border-radius: 3px;
+}
+
+/* ===== ボタンと操作パネル ===== */
+/* 基本ボタンスタイル */
 button, .btn {
   display: inline-block;
-  min-height: 48px;              /* 指で押しやすい高さ */
+  /* 指で操作しやすい最小高さ */
+  min-height: 48px;
+  /* パディング */
   padding: 10px 26px;
+  /* 枠線と角丸 */
   border: 1px solid transparent;
   border-radius: 4px;
+  /* 背景色。赤がメインカラー */
   background: var(--red);
+  /* 文字 */
   color: #fff;
   font: inherit;
   font-weight: 700;
   line-height: 1.6;
+  /* テキスト配置 */
   text-align: center;
   text-decoration: none;
+  /* ポインタカーソル */
   cursor: pointer;
 }
-button:hover, .btn:hover { filter: brightness(1.15); }
-button:focus-visible, .btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
-button:disabled { opacity: .5; cursor: wait; }
-.secondary { background: #353841; border-color: #646976; }
-.danger { background: transparent; border-color: #e0606c; color: #ff9aa3; }
-.small-btn { min-height: 42px; padding: 6px 18px; font-size: .9rem; }
-.button-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.copy-row { display: flex; gap: 8px; align-items: stretch; margin-top: 6px; }
-.copy-row input { flex: 1; min-width: 0; margin: 0; }
-.copy-row button { white-space: nowrap; }
-#addCustom { width: 100%; }
-#save { min-width: 240px; font-size: 1.1rem; }
 
-.notice { padding: 12px 14px; border-left: 4px solid var(--yellow); border-radius: 3px; background: #2b2515; color: #f3d584; font-weight: 700; }
+/* ボタンのホバー状態。明度を上げて視覚的フィードバック */
+button:hover, .btn:hover { filter: brightness(1.15); }
+
+/* ボタンのフォーカス状態（キーボード操作対応） */
+button:focus-visible, .btn:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+/* 無効なボタン。薄くして操作不可を示す */
+button:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+/* セカンダリボタン（灰色・低優先度） */
+.secondary {
+  background: #353841;
+  border-color: #646976;
+}
+
+/* 危険操作ボタン（削除など）。赤い枠・薄い赤の文字 */
+.danger {
+  background: transparent;
+  border-color: #e0606c;
+  color: #ff9aa3;
+}
+
+/* 小さいボタン */
+.small-btn {
+  min-height: 42px;
+  padding: 6px 18px;
+  font-size: .9rem;
+}
+
+/* ボタン行。複数ボタンを配置 */
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* コピーボタン付き入力欄 */
+.copy-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-top: 6px;
+}
+
+.copy-row input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.copy-row button { white-space: nowrap; }
+
+/* 特定のボタン幅調整 */
+#addCustom { width: 100%; }
+#save {
+  min-width: 240px;
+  font-size: 1.1rem;
+}
+
+/* 通知メッセージ（エラー・成功メッセージ） */
+.notice {
+  padding: 12px 14px;
+  border-left: 4px solid var(--yellow);
+  border-radius: 3px;
+  background: #2b2515;
+  color: #f3d584;
+  font-weight: 700;
+}
+
+/* 通知が空の場合は非表示 */
 .notice:empty { display: none; }
 
+
 /* ===== 登録した車の一覧 ===== */
-.my-cars { list-style: none; margin: 0; padding: 0; }
-.my-cars li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.my-cars span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
+/* マイカーリストの表示 */
+.my-cars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 
-/* ===== 公開ページ ===== */
+/* リスト項目（1 台の車） */
+.my-cars li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
 
-.owner-box { border: 2px dashed var(--yellow); }
+/* リスト内のテキスト（車情報） */
+.my-cars span {
+  flex: 1;
+  min-width: 0;
+  /* 長いテキストは折り返す */
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+/* ===== プロフィール公開ページ ===== */
+
+/* オーナー情報の枠 */
+.owner-box {
+  border: 2px dashed var(--yellow);
+}
+
 .owner-box p { margin-top: 0; }
 
-/* 車の紹介は、ガレージのシャッターの前に置いたように見せる */
+/* ===== hero セクション（ページトップの大きな写真） ===== */
+/* 車の紹介写真をシャッターの前に置いたように演出 */
 .hero {
   padding: 0 0 20px;
   overflow: hidden;
+  /* 2 層背景 */
+  /* 層1：上からの光（楕円グラデーション） */
+  /* 層2：シャッターの横じま */
   background:
     radial-gradient(ellipse 70% 60% at 50% 0, rgba(255, 205, 120, .18), transparent 70%),
     repeating-linear-gradient(180deg, #2b2d33 0 2px, #222429 2px 18px, #15161a 18px 20px);
 }
-.hero > img { display: block; width: 100%; max-height: 520px; object-fit: cover; border-bottom: 4px solid var(--red); }
-.hero p, .hero h1 { margin: 8px 24px; overflow-wrap: anywhere; text-shadow: 0 1px 3px #000; }
-.hero .maker { margin-top: 20px; color: var(--yellow); font-weight: 800; letter-spacing: .2em; }
-.hero h1 { margin-top: 0; font-size: clamp(2.2rem, 9vw, 4rem); font-style: italic; text-shadow: 3px 3px 0 var(--red); }
-/* 型式はナンバープレート風 */
+
+/* hero 内の写真 */
+.hero > img {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  /* 写真を収まる大きさにカット */
+  object-fit: cover;
+  /* 下に赤い線を引く */
+  border-bottom: 4px solid var(--red);
+}
+
+/* hero 内のテキスト（説明文）と見出し */
+.hero p, .hero h1 {
+  margin: 8px 24px;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 3px #000;
+}
+
+/* メーカー名（黄色でハイライト） */
+.hero .maker {
+  margin-top: 20px;
+  color: var(--yellow);
+  font-weight: 800;
+  /* 文字間隔を広げて高級感 */
+  letter-spacing: .2em;
+}
+
+/* 車名（大きく、斜体、赤い影） */
+.hero h1 {
+  margin-top: 0;
+  font-size: clamp(2.2rem, 9vw, 4rem);
+  font-style: italic;
+  text-shadow: 3px 3px 0 var(--red);
+}
+
+/* 型式（ナンバープレート風） */
 .hero .katashiki {
   display: table;
   margin-top: 14px;
   padding: 4px 20px;
+  /* ナンバープレートの枠線 */
   border: 3px solid #14532d;
   border-radius: 6px;
+  /* ナンバープレートの色。白地に緑 */
   background: #f4f4ee;
   color: #14532d;
   font-size: .85rem;
   font-weight: 700;
   text-shadow: none;
 }
-.katashiki span { margin-left: 6px; font-size: 1.4rem; letter-spacing: .08em; }
-.hero .owner { margin-top: 14px; color: var(--muted); }
-.owner span { color: #fff; font-weight: 700; }
-.comment, .memo { white-space: pre-wrap; overflow-wrap: anywhere; }   /* 改行をそのまま表示する */
+
+.katashiki span {
+  margin-left: 6px;
+  font-size: 1.4rem;
+  letter-spacing: .08em;
+}
+
+/* オーナー情報（薄い色で補助情報扱い） */
+.hero .owner {
+  margin-top: 14px;
+  color: var(--muted);
+}
+
+.owner span {
+  color: #fff;
+  font-weight: 700;
+}
+
+/* コメント・メモ。改行を保持 */
+.comment, .memo {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .comment:empty { display: none; }
 
-/* 仕様の表 */
-.spec { width: 100%; border-collapse: collapse; }
-.spec th, .spec td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.spec th { width: 8.5em; color: var(--muted); font-weight: 500; font-size: .9rem; }
+
+/* ===== 仕様の表 ===== */
+/* 車のスペック情報をテーブルで表示 */
+.spec {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.spec th, .spec td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* テーブルの左列（項目名） */
+.spec th {
+  width: 8.5em;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: .9rem;
+}
+
+/* テーブルの右列（値） */
 .spec td { overflow-wrap: anywhere; }
 
-/* 車の仕様だけは、タイル状に並べて諸元表らしくする */
+/* ===== 仕様シート（タイル状レイアウト） ===== */
+/* 諸元表らしく、タイル状に仕様を並べる */
 .spec-sheet, .spec-sheet tbody { display: block; }
-.spec-sheet tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.spec-sheet tr { display: flex; flex-direction: column; padding: 10px 14px; border-left: 3px solid var(--red); background: var(--field); }
-.spec-sheet th, .spec-sheet td { width: auto; padding: 0; border: none; }
+
+.spec-sheet tbody {
+  display: grid;
+  /* 自動で列数を決める。最小 150px、最大均等 */
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.spec-sheet tr {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+  border-left: 3px solid var(--red);
+  background: var(--field);
+}
+
+.spec-sheet th, .spec-sheet td {
+  width: auto;
+  padding: 0;
+  border: none;
+}
+
 .spec-sheet td { font-weight: 700; font-size: 1.1rem; }
 
-/* カスタム内容 */
-h3 { margin: 24px 0 12px; padding: 3px 14px; border-left: 4px solid var(--yellow); background: var(--field); color: var(--yellow); font-size: 1.05rem; }
-h4 { margin: 0 0 8px; font-size: 1.15rem; }
-.item { margin-bottom: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); overflow-wrap: anywhere; }
-.item img { display: block; max-height: 340px; margin-bottom: 10px; border-radius: 3px; }
-.total { margin: 20px 0 0; padding-top: 10px; border-top: 2px solid var(--yellow); font-weight: 800; font-size: 1.2rem; text-align: right; }
+/* ===== カスタム内容（h3, h4, .item） ===== */
+/* ユーザーが追加したカスタム項目のセクション */
+h3 {
+  margin: 24px 0 12px;
+  padding: 3px 14px;
+  border-left: 4px solid var(--yellow);
+  background: var(--field);
+  color: var(--yellow);
+  font-size: 1.05rem;
+}
 
-.share { text-align: center; }
+/* カスタム内のサブ見出し */
+h4 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+
+/* 1 つのカスタム項目（写真 + テキスト） */
+.item {
+  margin-bottom: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+
+.item img {
+  display: block;
+  max-height: 340px;
+  margin-bottom: 10px;
+  border-radius: 3px;
+}
+
+/* 合計金額など。上に線を引いて区切る */
+.total {
+  margin: 20px 0 0;
+  padding-top: 10px;
+  border-top: 2px solid var(--yellow);
+  font-weight: 800;
+  font-size: 1.2rem;
+  text-align: right;
+}
+
+/* ===== QR コードの紹介ページ ===== */
+.share {
+  text-align: center;
+}
+
 .share h2 { text-align: left; }
-.qr { display: block; width: min(240px, 100%); margin: 0 auto 18px; border: 6px solid #fff; border-radius: 4px; }
-.share .notice { text-align: left; }
-.footer { margin-top: 28px; text-align: center; font-weight: 700; }
 
-/* ===== 注意事項の画面（PDFのダウンロード前） ===== */
+/* QR コード画像。正方形で白い枠を付ける */
+.qr {
+  display: block;
+  width: min(240px, 100%);
+  margin: 0 auto 18px;
+  border: 6px solid #fff;
+  border-radius: 4px;
+}
+
+.share .notice { text-align: left; }
+
+/* ページの最後のフッターテキスト */
+.footer {
+  margin-top: 28px;
+  text-align: center;
+  font-weight: 700;
+}
+
+/* ===== ダイアログ（注意事項の画面）===== */
+/* PDF ダウンロード前の警告ダイアログ */
 dialog {
   width: min(560px, calc(100% - 24px));
-  max-height: calc(100% - 24px);   /* 低い画面では中をスクロールする */
+  /* 低い画面では中をスクロール */
+  max-height: calc(100% - 24px);
   padding: 24px;
+  /* ダイアログの枠線と背景 */
   border: 2px solid var(--yellow);
   border-radius: 6px;
   background: var(--card);
   color: var(--text);
 }
-dialog::backdrop { background: rgba(0, 0, 0, .75); }   /* 後ろの画面を暗くする */
-dialog ul { margin: 0; padding-left: 1.3em; }
+
+/* ダイアログの背景（後ろの画面を暗くする） */
+dialog::backdrop { background: rgba(0, 0, 0, .75); }
+
+dialog ul {
+  margin: 0;
+  padding-left: 1.3em;
+}
+
 dialog li { margin-bottom: 8px; }
+
 dialog button:disabled { cursor: not-allowed; }
 
+
 /* ===== 名刺（91mm × 55mm） ===== */
+/* 実際の名刺サイズ。画面と印刷用 */
 .preview { overflow-x: auto; margin: 12px 0 16px; }
+
 .meishi {
   display: flex;
   justify-content: space-between;
   gap: 3mm;
+  /* 名刺の実寸。ISO/IEC 7810 ID-1 */
   width: 91mm;
   height: 55mm;
   padding: 5mm;
   overflow: hidden;
-  /* シャッターの横じまと、下の赤い線 */
+  
+  /* 2 層背景 */
+  /* 層1：下部の赤い線 */
+  /* 層2：シャッターの横じま */
   background:
     linear-gradient(var(--red), var(--red)) left 0 bottom 0 / 100% 2mm no-repeat,
     repeating-linear-gradient(180deg, #212328 0 2.6mm, #191b1f 2.6mm 3mm);
+  
+  /* 文字 */
   color: #fff;
-  font-size: 16px;               /* 画面の文字の大きさを変えても、名刺は同じにする */
+  /* 画面サイズ変更時もフォントサイズ固定。名刺は常に同じサイズ */
+  font-size: 16px;
   line-height: 1.35;
 }
-.meishi p { margin: 0; font-size: 8pt; overflow-wrap: anywhere; }
-.meishi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-.meishi .meishi-owner { margin-bottom: 2.5mm; font-size: 12pt; font-weight: 700; }
-.meishi .meishi-maker { color: var(--yellow); font-weight: 800; letter-spacing: .1em; }
-.meishi .meishi-model { margin-bottom: 1mm; font-family: var(--heavy); font-style: italic; font-weight: 800; font-size: 15pt; }
-.meishi-qr { width: 28mm; align-self: flex-end; text-align: center; }
-.meishi-qr img { display: block; width: 28mm; height: 28mm; background: #fff; }
-.meishi .meishi-qr p { margin-top: .5mm; font-size: 6pt; }
+
+.meishi p {
+  margin: 0;
+  font-size: 8pt;
+  overflow-wrap: anywhere;
+}
+
+/* 名刺の左側（テキスト） */
+.meishi-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* オーナー名（大きく） */
+.meishi .meishi-owner {
+  margin-bottom: 2.5mm;
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+/* メーカー名（黄色でハイライト） */
+.meishi .meishi-maker {
+  color: var(--yellow);
+  font-weight: 800;
+  letter-spacing: .1em;
+}
+
+/* 車名（太い斜体） */
+.meishi .meishi-model {
+  margin-bottom: 1mm;
+  font-family: var(--heavy);
+  font-style: italic;
+  font-weight: 800;
+  font-size: 15pt;
+}
+
+/* 名刺の右側（QR コード） */
+.meishi-qr {
+  width: 28mm;
+  align-self: flex-end;
+  text-align: center;
+}
+
+.meishi-qr img {
+  display: block;
+  width: 28mm;
+  height: 28mm;
+  background: #fff;
+}
+
+.meishi .meishi-qr p {
+  margin-top: .5mm;
+  font-size: 6pt;
+}
+
+/* 名刺シート（複数枚の名刺） */
+/* 通常は非表示。印刷時のみ表示 */
 .sheet { display: none; }
 
 /* ===== 画面の幅が広いとき ===== */
 @media screen and (min-width: 760px) {
+  /* デスクトップの large 画面では、masthead を大きくする */
   .masthead { padding: 40px 32px 48px; }
 }
 
-/* ===== スマホ ===== */
+/* ===== スマートフォン（max-width: 600px） ===== */
 @media (max-width: 600px) {
+  /* 狭い画面では 1 列レイアウト */
   .grid { grid-template-columns: minmax(0, 1fr); }
+  
+  /* パディング削減 */
   .card { padding: 20px 14px; }
   .masthead { padding: 20px 14px 18px; }
   .hero { padding: 0 0 16px; }
   .hero p, .hero h1 { margin-left: 14px; margin-right: 14px; }
+  
+  /* カスタム項目の調整 */
   .custom { padding: 12px; }
+  
+  /* コピーボタン付き入力欄を縦に */
   .copy-row { flex-direction: column; }
   .copy-row input { flex: none; }
+  
+  /* ボタン幅を 100% にして押しやすく */
   .button-row > button, .button-row > .btn { width: 100%; }
   .button-row > .small-btn { width: auto; flex: 1; padding: 6px 10px; white-space: nowrap; }
-  .button-row > .small-btn.danger { flex-basis: 100%; }   /* 「消す」は押し間違えないように下の段へ */
+  /* 「消す」ボタンは下の段に。誤操作防止 */
+  .button-row > .small-btn.danger { flex-basis: 100%; }
+  
+  /* マイカーリストは折り返す */
   .my-cars li { flex-wrap: wrap; }
   .my-cars span { flex-basis: 100%; }
 }
 
-/* 幅がせまい画面では、名刺の見本を縮めて全体が見えるようにする */
+/* ===== 超狭い画面（max-width: 440px） ===== */
+/* 名刺の見本を縮める */
 @media screen and (max-width: 440px) {
   .preview .meishi { zoom: .8; }
 }
+
 @media screen and (max-width: 350px) {
   .preview .meishi { zoom: .7; }
 }
 
-/* ===== 印刷するときだけ ===== */
-@page { size: A4; margin: 7mm 14mm; }
-
-@media print {
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  body { min-height: 0; padding: 0; background: #fff; }
-  main, .topbar { display: none; }             /* 画面の内容は印刷しない */
-  .sheet {
-    display: grid;
-    grid-template-columns: 91mm 91mm;          /* 横に2枚 × 縦に5段 */
-    grid-auto-rows: 55mm;
-  }
-  .sheet .meishi { outline: 0.2mm dashed #9CA3AF; }   /* 切り取り線 */
+/* ===== 印刷用スタイル（@media print） ===== */
+/* PDF・紙での印刷時に適用 */
+@page {
+  size: A4;
+  margin: 7mm 14mm;
 }
 
-/* ===== ログイン中の表示 ===== */
-.account-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+@media print {
+  /* 色を正確に。正確な色再現を保証 */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  
+  /* 印刷時の背景・レイアウト */
+  body { min-height: 0; padding: 0; background: #fff; }
+  
+  /* 画面の UI 要素は印刷しない */
+  main, .topbar { display: none; }
+  
+  /* 名刺シートを表示 */
+  .sheet {
+    display: grid;
+    /* 横に 2 枚 × 縦に 5 段（A4 に 10 枚ぶん） */
+    grid-template-columns: 91mm 91mm;
+    grid-auto-rows: 55mm;
+  }
+  
+  /* 切り取り線 */
+  .sheet .meishi { outline: 0.2mm dashed #9CA3AF; }
+}
+
+/* ===== ログイン中のアカウント表示 ===== */
+.account-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .account-box p { margin: 0; }
 
-/* ===== 管理画面の表 ===== */
-.table-wrap { overflow-x: auto; }   /* スマホでは表を横にずらして見る */
-.admin-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-.admin-table th, .admin-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
-.admin-table th { color: var(--muted); white-space: nowrap; }
-.admin-table .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* ===== 管理画面のテーブル ===== */
+/* テーブルラッパー。スマホでは横スクロール */
+.table-wrap { overflow-x: auto; }
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .9rem;
+}
+
+.admin-table th, .admin-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+/* テーブルの見出し行 */
+.admin-table th {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* 管理画面の操作ボタン行 */
+.admin-table .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

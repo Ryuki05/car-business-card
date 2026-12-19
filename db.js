@@ -1,83 +1,107 @@
 // =====================================================================
-//  db.js  データベースの読み書き
+//  db.js  データベース操作（読み書き）
 //
-//  データベースは2種類のどちらかを使う
-//    DATABASE_URL があるとき … PostgreSQL（Render のデータベース）
-//    ないとき                 … SQLite（このパソコンの data.db）
-//  どちらでも同じ SQL で動くように書いている
+//  データベースは環境に応じて2つの実装に切り替える
+//    DATABASE_URL が設定されていれば → PostgreSQL（Render.com のマネージドDB）
+//    DATABASE_URL が無ければ         → SQLite（ローカルの data.db ファイル）
+//  どちらを使っても同じ SQL 記法で動作するように設計
 //
-//  表は5つ
-//    cars     … 車1台につき1行。userId でどのアカウントの車か分かる（このパソコンで使うときは 0）
-//    customs  … カスタム1件につき1行。carId でどの車のものか分かる
-//    photos   … 写真そのもの。Render はファイルを置いても再起動で消えるので DB に入れる
-//    users    … アカウント1つにつき1行（公開しているときだけ使う）
-//    sessions … ログイン中の印。ブラウザには合言葉（トークン）を渡し、DB にはそのハッシュを入れる
+//  データベース スキーマ（5つのテーブル）
+//    cars     … 1台の車 = 1行。userId でオーナーを追跡
+//               （このPC運用時は userId = 0 で固定）
+//    customs  … 車の改造記録。1件 = 1行。carId で所属する車を指定
+//    photos   … 写真ファイルの実体。Render は再起動で /uploads を失うため DB に保存
+//    users    … ユーザーアカウント。公開運用時のみ使用
+//    sessions … ログイン状態。Cookie 合言葉のハッシュをここに記録
 //
-//  SQL に入れる値は必ず ? で渡す（SQLインジェクションを防ぐため）
-//  列の名前は "ownerName" のように " で囲む
-//  （PostgreSQL は囲まないと全部小文字にしてしまうため）
+//  セキュリティ対策
+//    - SQL 値は必ず ? プレースホルダで渡す（SQLインジェクション防止）
+//    - PostgreSQL で列名を保持するため " で列名を囲む（小文字化されるのを防止）
 // =====================================================================
-const path = require('path');
-const { hashKey } = require('./security');
 
+const path = require('path');
+const { hashKey } = require('./security');  // 編集キーやトークンのハッシュ化に使用
+
+// DATABASE_URL が設定されているかで、使用する DB を判定
 const usePg = Boolean(process.env.DATABASE_URL);
 
-// ===== DB ごとのちがいをここで吸収する =============================
-//  run(sql, 値の配列) … 結果の行の配列を返す
-//  transaction(work) … work の中の処理を全部成功させるか、全部なかったことにする
+// ===== DB 抽象化レイヤー（PostgreSQL と SQLite の違いを吸収） ===========
 
-let run;
-let transaction;
+// DB ライブラリから提供される統一インターフェース
+let run;         // SQL を実行してその結果行を返す関数
+let transaction; // トランザクション処理（全成功 or 全ロールバック）
 
 if (usePg) {
-  const { Pool } = require('pg');   // PostgreSQL につなぐライブラリ（Render のときだけ使う）
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+  // PostgreSQL 接続池の初期化（Render のデータベースに接続）
+  const { Pool } = require('pg');
+  const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: 5,  // 同時接続数の上限
+  });
 
-  // ? を PostgreSQL の書き方 $1, $2 … に置きかえる
+  // SQL の ? を PostgreSQL の $1, $2 ... に変換する関数
+  // PostgreSQL の プレースホルダ記法に合わせる必要がある
   const toPg = (sql) => {
     let n = 0;
     return sql.replace(/\?/g, () => '$' + ++n);
   };
-  const runOn = (client) => async (sql, params = []) => (await client.query(toPg(sql), params)).rows;
+
+  // PostgreSQL 用の run 関数ジェネレータ
+  const runOn = (client) => async (sql, params = []) => {
+    const result = await client.query(toPg(sql), params);
+    return result.rows;  // PostgreSQL は .rows で結果行配列を取得
+  };
 
   run = runOn(pool);
+
+  // PostgreSQL のトランザクション実行
   transaction = async (work) => {
-    const client = await pool.connect();   // 最後まで同じ接続を使う
+    const client = await pool.connect();  // 専用接続を取得（トランザクション用）
     try {
-      await client.query('BEGIN');
-      const result = await work(runOn(client));
-      await client.query('COMMIT');
+      await client.query('BEGIN');        // トランザクション開始
+      const result = await work(runOn(client));  // ユーザーの処理を実行
+      await client.query('COMMIT');       // 成功したらコミット
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      await client.query('ROLLBACK');     // エラーなら全ロールバック
       throw error;
     } finally {
-      client.release();
+      client.release();                   // 接続を返却
     }
   };
 } else {
-  const { DatabaseSync } = require('node:sqlite');   // Node.js に最初から入っている
+  // SQLite ローカルファイル版
+  const { DatabaseSync } = require('node:sqlite');  // Node.js v18 以上で標準搭載
   const sqlite = new DatabaseSync(path.join(__dirname, 'data.db'));
 
+  // SQLite 用の run 関数
   run = async (sql, params = []) => {
     const statement = sqlite.prepare(sql);
-    // 結果を返す文（SELECT や RETURNING 付き）は all、それ以外は run
-    return /^\s*select|returning/i.test(sql) ? statement.all(...params) : (statement.run(...params), []);
+    // SELECT または RETURNING を含む SQL は .all() で結果行配列を返す
+    // INSERT/UPDATE/DELETE は実行だけして空配列を返す
+    if (/^\s*select|returning/i.test(sql)) {
+      return statement.all(...params);
+    } else {
+      statement.run(...params);
+      return [];
+    }
   };
+
+  // SQLite のトランザクション実行
   transaction = async (work) => {
     sqlite.exec('BEGIN');
     try {
-      const result = await work(run);
-      sqlite.exec('COMMIT');
+      const result = await work(run);  // ユーザーの処理を実行
+      sqlite.exec('COMMIT');           // 成功したらコミット
       return result;
     } catch (error) {
-      sqlite.exec('ROLLBACK');
+      sqlite.exec('ROLLBACK');         // エラーなら全ロールバック
       throw error;
     }
   };
 }
 
-// ===== 表を作る ===================================================
+// ===== テーブル定義・初期化 ========================================
 
 // 自動で増える番号の列。書き方だけ DB ごとにちがう
 const ID = usePg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';

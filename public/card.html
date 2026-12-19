@@ -7,48 +7,71 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<!-- ===== ナビゲーションバー ===== -->
+<!-- 上部のメニューバー。renderMenu() で動的に挿入される -->
 <header id="topbar" class="topbar"></header>
+
 <main>
-<p id="loading">読み込んでいます…</p>
+  <!-- ===== ローディング表示 ===== -->
+  <p id="loading">読み込んでいます…</p>
 
-<div id="page" hidden>
+  <!-- ===== メインコンテンツ ===== -->
+  <div id="page" hidden>
 
-<!-- 登録した本人のブラウザでだけ表示する -->
-<section class="card owner-box" id="ownerBox" hidden>
-<p><a id="editLink" class="btn" href="/">内容を直す</a></p>
-<div id="editUrlBox">
-<label for="editUrl">編集用URL（ほかの人には教えないでください。このパソコンの別のブラウザで直すときに使います）</label>
-<div class="copy-row">
-<input id="editUrl" readonly>
-<button type="button" id="copyEdit" class="secondary">コピー</button>
-</div>
-</div>
-</section>
+    <!-- ===== 本人用：編集ボタン・編集用URL ===== -->
+    <!-- 登録した本人のブラウザでだけ表示 -->
+    <section class="card owner-box" id="ownerBox" hidden>
+      <p><a id="editLink" class="btn" href="/">内容を直す</a></p>
+      <!-- ローカルモード時：編集用URLをコピー -->
+      <div id="editUrlBox">
+        <label for="editUrl">編集用URL（ほかの人には教えないでください。このパソコンの別のブラウザで直すときに使います）</label>
+        <div class="copy-row">
+          <input id="editUrl" readonly>
+          <button type="button" id="copyEdit" class="secondary">コピー</button>
+        </div>
+      </div>
+    </section>
 
-<header class="hero card">
-<img id="photo" alt="愛車の写真" hidden>
-<p class="maker" id="maker"></p>
-<h1 id="model"></h1>
-<p class="katashiki">型式：<span id="katashiki"></span></p>
-<p class="owner">ニックネーム：<span id="owner"></span></p>
-<p id="comment" class="comment"></p>
-<div id="snsLinks" class="sns-links"></div>
-</header>
+    <!-- ===== ヘッダー：車の写真・基本情報 ===== -->
+    <header class="hero card">
+      <!-- 車の写真 -->
+      <img id="photo" alt="愛車の写真" hidden>
+      <!-- メーカー名 -->
+      <p class="maker" id="maker"></p>
+      <!-- 車名（大きく表示） -->
+      <h1 id="model"></h1>
+      <!-- 型式 -->
+      <p class="katashiki">型式：<span id="katashiki"></span></p>
+      <!-- ニックネーム -->
+      <p class="owner">ニックネーム：<span id="owner"></span></p>
+      <!-- ひとことコメント -->
+      <p id="comment" class="comment"></p>
+      <!-- SNS リンクボタン -->
+      <div id="snsLinks" class="sns-links"></div>
+    </header>
 
-<section class="card">
-<h2>車の仕様</h2>
-<table class="spec spec-sheet"><tbody id="spec"></tbody></table>
-</section>
+    <!-- ===== 車の仕様テーブル ===== -->
+    <section class="card">
+      <h2>車の仕様</h2>
+      <table class="spec spec-sheet">
+        <tbody id="spec"></tbody>
+      </table>
+    </section>
 
-<section class="card">
-<h2>カスタム内容 <span class="small" id="count"></span></h2>
-<div id="customs"></div>
-</section>
+    <!-- ===== カスタム情報 ===== -->
+    <section class="card">
+      <h2>カスタム内容 <span class="small" id="count"></span></h2>
+      <!-- カスタム情報をここに表示（card.js で生成） -->
+      <div id="customs"></div>
+    </section>
 
-</div>
+  </div>
 </main>
 
+<!-- ===== スクリプト読み込み ===== -->
+<!-- common.js：全画面で共通の関数・定数 -->
 <script src="/common.js"></script>
+<!-- card.js：このページの動作制御 -->
 <script src="/card.js"></script>
 </body>
 </html>

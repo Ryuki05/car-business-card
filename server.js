@@ -18,64 +18,92 @@
 //    登録・編集は、アカウントを作ってログインした人だけ（/login）。自分の車だけ直せる
 //    管理者は /Caradmin から ADMIN_PASSWORD でログインして、全部のアカウントと車を管理する
 // =====================================================================
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');        // 推測されにくいIDを作るのに使う
-const db = require('./db');              // データベースの読み書き（db.js）
-const { makeQrSvg } = require('./qr');   // QRコードを作る部品（qr.js）
-const { makePdf } = require('./pdf');    // PDFを作る部品（pdf.js）
-const security = require('./security');  // 安全のための部品（security.js）
-const auth = require('./auth');          // アカウントとログインの部品（auth.js）
+// 標準モジュールのインポート
+const http = require('http');      // HTTP サーバーを立てるため
+const fs = require('fs');           // HTMLなどのファイルを読むため
+const path = require('path');       // ファイルパスの組み立てに使う
+const crypto = require('crypto');   // 推測されにくいトークン・IDを生成するため
 
-// Render で公開しているときは true
+// カスタムモジュール（このプロジェクト内）
+const db = require('./db');              // SQLite データベースへの読み書きを担当
+const { makeQrSvg } = require('./qr');   // QRコード画像を SVG形式で作成する処理
+const { makePdf } = require('./pdf');    // PDFファイルを生成する処理
+const security = require('./security');  // 入力値の検証やセキュリティ関連の処理
+const auth = require('./auth');          // アカウント作成・ログイン・パスワードハッシュ化の処理
+
+// ===== 動作モード・ログイン設定 ====================================
+
+// Render.com で公開中かどうか。true なら HTTPS＆アカウント必須、false なら localhost で編集キー方式
 const PUBLIC_MODE = Boolean(process.env.PUBLIC_MODE);
-// 管理画面（/Caradmin）のログインIDとパスワード。パスワードが空なら管理画面には入れない
+
+// 管理画面（/Caradmin）ログイン用の ID＆パスワード
+// パスワード未設定なら管理画面には入れない（セキュリティ対策）
 const ADMIN_ID = process.env.ADMIN_ID || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const ADMIN_PATH = '/Caradmin';                  // 管理画面のアドレス（メニューには出さない）
+const ADMIN_PATH = '/Caradmin';   // 管理画面の URL（メニューには非表示、直リンクでのみアクセス可）
 
-// ログインしている時間。アカウントは30日、管理者は2時間
-const USER_SESSION_SECONDS = 30 * 24 * 60 * 60;
-const ADMIN_SESSION_SECONDS = 2 * 60 * 60;
-const USER_COOKIE = 'cbc_session';
-const ADMIN_COOKIE = 'cbc_admin';
+// ログイン状態の有効期限。ユーザーは30日間、管理者は2時間のみ有効
+const USER_SESSION_SECONDS = 30 * 24 * 60 * 60;    // 30 日（秒単位）
+const ADMIN_SESSION_SECONDS = 2 * 60 * 60;         // 2 時間（秒単位）
 
-const PORT = Number(process.env.PORT || 3000);            // 編集もできる入口
-const VIEW_PORT = Number(process.env.VIEW_PORT || PORT + 1);   // 見るだけの入口
-// どこからの接続を受けるか。127.0.0.1 は「このパソコンの中だけ」
+// ブラウザに渡す Cookie の名前（ブラウザがこの名前で保存してくれる）
+const USER_COOKIE = 'cbc_session';    // 通常ユーザーのセッション用
+const ADMIN_COOKIE = 'cbc_admin';     // 管理者のセッション用
+
+// ===== ネットワーク設定 ========================================
+
+// サーバーがリッスンするポート番号
+const PORT = Number(process.env.PORT || 3000);          // 編集できる画面用（localhost:3000）
+const VIEW_PORT = Number(process.env.VIEW_PORT || PORT + 1);   // 見るだけ用（localhost:3001）
+
+// サーバーがどのアドレスから接続を受け付けるか
+// 127.0.0.1 = ローカルホストのみ（このパソコンの中だけ）
+// 0.0.0.0 = 全インターフェース（他のマシンからもアクセス可能）
 const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
 const VIEW_HOST = process.env.VIEW_HOST || process.env.BIND_ADDR || '127.0.0.1';
-// Render は RENDER_EXTERNAL_URL（https://〇〇.onrender.com）を自動で入れてくれる
-const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');   // 最後の / は取っておく
-const PUBLIC_DIR = path.join(__dirname, 'public');
-// 前の版で写真を置いていたフォルダ。今の写真は DB に入れるので、古い写真を読むときだけ使う
-const UPLOAD_DIR = path.join(__dirname, 'uploads');
 
-const MAX_PHOTO = 5 * 1024 * 1024;   // 写真は1枚 5MB まで
-const MAX_JSON = 1024 * 1024;        // 文字のデータは 1MB まで
-const MAX_CUSTOMS = 100;             // カスタムは1台につき100件まで
+// アプリのベース URL（QRコードやメール内のリンクで使う）
+// Render.com 環境では自動で https://〇〇.onrender.com が設定される
+const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+
+// ファイルの格納場所
+const PUBLIC_DIR = path.join(__dirname, 'public');     // HTML・CSS・JS などの公開ファイル
+const UPLOAD_DIR = path.join(__dirname, 'uploads');    // 旧バージョンの写真保存フォルダ（今は不使用）
+
+// ===== ファイルサイズ・データ量の上限 ============================
+
+// 写真 1 枚の最大サイズ
+const MAX_PHOTO = 5 * 1024 * 1024;    // 5MB
+
+// JSON データ（車情報など）の最大サイズ
+const MAX_JSON = 1024 * 1024;         // 1MB
+
+// 1 台の車に対して登録できるカスタム件数の上限
+const MAX_CUSTOMS = 100;
+
+// ===== MIME タイプ（ファイル形式と Content-Type の対応表） =====
 
 const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml; charset=utf-8',
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
+  '.html': 'text/html; charset=utf-8',       // HTML ファイル用
+  '.css': 'text/css; charset=utf-8',         // スタイルシート用
+  '.js': 'text/javascript; charset=utf-8',   // JavaScript ファイル用
+  '.json': 'application/json; charset=utf-8', // JSON データ用
+  '.svg': 'image/svg+xml; charset=utf-8',    // SVG画像（QRコード等）用
+  '.jpg': 'image/jpeg',                      // JPEG 画像用
+  '.png': 'image/png',                       // PNG 画像用
 };
 
-// ===== 入力のチェック =============================================
+// ===== 入力欄の定義（バリデーション対象） =========================
 
-// 車の入力欄の一覧：[名前, 画面での呼び方, 最大の文字数, 必須かどうか]
-// 欄を増やしたいときは、ここと db.js と画面に1つずつ足す
+// 車の登録画面に表示される入力欄の一覧
+// 形式：[ キー名, 画面での表示名, 最大文字数, 必須フラグ ]
+// 注：欄を追加するときは db.js と HTML ファイルにも同時に追加する
 const CAR_FIELDS = [
-  ['ownerName', 'ニックネーム', 20, true],   // 本名は入れない
+  ['ownerName', 'ニックネーム', 20, true],           // 本名は禁止（個人情報保護）
   ['maker', 'メーカー', 40, true],
   ['model', '車名', 60, true],
   ['katashiki', '型式', 40, true],
-  ['year', '年式', 4, false],
+  ['year', '年式', 4, false],                        // 西暦の最後4けた（例：1998）
   ['grade', 'グレード', 60, false],
   ['color', 'ボディカラー', 40, false],
   ['engine', 'エンジン型式', 40, false],
@@ -84,115 +112,175 @@ const CAR_FIELDS = [
   ['drive', '駆動方式', 10, false],
   ['transmission', 'ミッション', 40, false],
   ['mileage', '走行距離', 20, false],
-  ['instagram', 'InstagramのURL', 200, false],
-  ['x', 'XのURL', 200, false],
+  ['instagram', 'InstagramのURL', 200, false],     // 本人のInstagramなど
+  ['x', 'XのURL', 200, false],                      // X（旧Twitter）など
   ['youtube', 'YouTubeのURL', 200, false],
   ['tiktok', 'TikTokのURL', 200, false],
   ['facebook', 'FacebookのURL', 200, false],
-  ['minkara', 'みんカラのURL', 200, false],
-  ['sns', 'その他のURL', 200, false],
-  ['comment', 'ひとこと', 1000, false],
+  ['minkara', 'みんカラのURL', 200, false],       // 国内の自動車SNS
+  ['sns', 'その他のURL', 200, false],              // 上記以外のサイト
+  ['comment', 'ひとこと', 1000, false],             // 自由記述欄
 ];
 
-// カスタム1件ぶんの入力欄
+// カスタム（車の改造・パーツ交換）1件分の入力欄
+// 形式：[ キー名, 画面での表示名, 最大文字数, 必須フラグ ]
 const CUSTOM_FIELDS = [
-  ['category', 'カテゴリ', 20, true],
-  ['partName', 'パーツ名', 80, true],
-  ['brand', 'ブランド', 60, false],
-  ['partNumber', '品番', 60, false],
-  ['spec', 'サイズ・仕様', 200, false],
-  ['installedOn', '取付日', 10, false],
-  ['price', '費用', 9, false],
-  ['shop', '取付店', 80, false],
-  ['memo', '詳しい内容', 2000, false],
+  ['category', 'カテゴリ', 20, true],               // 下の CATEGORIES から選択
+  ['partName', 'パーツ名', 80, true],               // 交換・装着したパーツの名称
+  ['brand', 'ブランド', 60, false],                 // メーカー名（例：Yokohama）
+  ['partNumber', '品番', 60, false],                // 型番・品番
+  ['spec', 'サイズ・仕様', 200, false],             // ホイールサイズ、タイヤ幅など
+  ['installedOn', '取付日', 10, false],             // YYYY-MM-DD 形式
+  ['price', '費用', 9, false],                      // 金額（数字のみ、最大999,999,999円）
+  ['shop', '取付店', 80, false],                    // 交換・取り付け店
+  ['memo', '詳しい内容', 2000, false],              // その他の詳細説明
 ];
 
+// カスタムのカテゴリ選択肢。ドロップダウンメニューで表示される
 const CATEGORIES = [
   'エンジン', '吸排気', '冷却', '駆動系', '足回り', 'ブレーキ', 'ホイール', 'タイヤ',
   '外装（エアロ）', '塗装・ラッピング', 'ライト', '内装', 'オーディオ・電装', 'ECU・制御', '補強', 'その他',
 ];
 
-// SNSごとに、リンク先として認めるサイト
-// 「Instagram」と書いたボタンから、にせのサイトに飛ばされないようにする
+// ===== SNS ログの安全性チェック ================================
+
+// 各 SNS ごとに「許可するドメイン」を定義
+// 例：Instagram のボタンから別の詐欺サイトに飛ばされるのを防ぐ
+// 値が null のときは（「その他」なので）どのサイトでもOK
 const SNS_SITES = {
-  instagram: ['instagram.com'],
-  x: ['x.com', 'twitter.com'],
-  youtube: ['youtube.com', 'youtu.be'],
+  instagram: ['instagram.com'],                   // 公式サイトのドメイン
+  x: ['x.com', 'twitter.com'],                    // X 公式（旧Twitter）
+  youtube: ['youtube.com', 'youtu.be'],           // YouTube の短縮 URL も許可
   tiktok: ['tiktok.com'],
   facebook: ['facebook.com'],
-  minkara: ['minkara.carview.co.jp'],
-  sns: null,                                   // その他はどのサイトでもよい
+  minkara: ['minkara.carview.co.jp'],             // 日本の自動車 SNS
+  sns: null,                                       // その他はドメイン制限なし
 };
 
-// URL に問題があれば理由を返す
+// ===== バリデーション関数（入力値の安全性チェック） ==============
+
+// URL が安全かどうかをチェック
+// 戻り値：エラーなら理由文字列、OK なら null
 function checkUrl(key, value) {
+  // URL として正しい形式か判定（JavaScript の URL オブジェクトでテスト）
   let url;
   try {
     url = new URL(value);
   } catch {
+    // URL が不正な形式（例：スペース混在、プロトコルなし等）
     return 'の形が正しくありません';
   }
-  // javascript: などは危ないので https だけ。ID やパスワード入りの URL も断る
-  if (url.protocol !== 'https:' || url.username || url.password) return 'は https:// で始まるものを入力してください';
+
+  // javascript: や data: といった危ないプロトコルを防止
+  // また、URL にログイン ID やパスワードが含まれていないか確認
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    return 'は https:// で始まるものを入力してください';
+  }
+
+  // 許可するドメインをチェック（詐欺サイトリンクの防止）
   const sites = SNS_SITES[key];
   if (sites && !sites.some((s) => url.hostname === s || url.hostname.endsWith('.' + s))) {
+    // sites が指定されているのに、ホストが一致しない場合
     return 'は ' + sites.join(' か ') + ' のアドレスを入力してください';
   }
+
+  // エラーなし
   return null;
 }
 
-// 欄の一覧に沿って値を取り出す。問題があれば error を返す
+// 欄の定義リストに基づいて、送信データから値を抽出＆検証
+// prefix：エラーメッセージの先頭に付ける文字（例：「カスタム1件目：」）
+// 戻り値：{ result: {...抽出済みデータ} } または { error: 'エラーメッセージ' }
 function pickFields(data, fields, prefix) {
   const result = {};
+
   for (const [key, label, max, required] of fields) {
-    // 送られてこなかった項目は空文字にそろえる
+    // 未送信項目は空文字にそろえて処理を継続（統一的に扱うため）
     const value = String(data[key] ?? '').trim();
-    if (required && value === '') return { error: prefix + label + 'を入力してください' };
-    if (value.length > max) return { error: prefix + label + 'は' + max + '文字以内で入力してください' };
-    // URL の欄は別の方法で調べる。それ以外は個人情報が入っていないか調べる
+
+    // 必須項目が空でないか確認
+    if (required && value === '') {
+      return { error: prefix + label + 'を入力してください' };
+    }
+
+    // 最大文字数を超えていないか確認
+    if (value.length > max) {
+      return { error: prefix + label + 'は' + max + '文字以内で入力してください' };
+    }
+
+    // 個人情報が含まれていないかチェック
+    // （ただし URL 欄は別の checkUrl 関数でチェック）
     const personal = key in SNS_SITES ? null : security.findPersonalInfo(value);
-    if (personal) return { error: prefix + label + 'に' + personal + 'のような文字があります。個人情報は入力しないでください' };
+    if (personal) {
+      return { error: prefix + label + 'に' + personal + 'のような文字があります。個人情報は入力しないでください' };
+    }
+
     result[key] = value;
   }
+
   return { result };
 }
 
-// 画面から送られてきた内容を全部チェックする
+// 車情報全体のバリデーション
+// 戻り値：{ car: {...}, customs: [...] } または { error: 'エラーメッセージ' }
 function checkCard(data) {
-  if (!data || typeof data !== 'object') return { error: 'データの形が正しくありません' };
+  // 送信データの基本形式チェック
+  if (!data || typeof data !== 'object') {
+    return { error: 'データの形が正しくありません' };
+  }
 
+  // 車の基本情報をチェック
   const picked = pickFields(data, CAR_FIELDS, '');
   if (picked.error) return picked;
   const car = picked.result;
 
+  // 年式が西暦4けたの整数か確認
   if (car.year && !/^(19|20)\d{2}$/.test(car.year)) {
     return { error: '年式は西暦4けたで入力してください（例：1998）' };
   }
+
+  // 各 SNS URL の安全性をチェック
   for (const [key, label] of CAR_FIELDS) {
-    if (!(key in SNS_SITES) || !car[key]) continue;
+    if (!(key in SNS_SITES) || !car[key]) continue;  // URL 欄以外、または空の場合はスキップ
     const problem = checkUrl(key, car[key]);
     if (problem) return { error: label + problem };
   }
 
-  if (!Array.isArray(data.customs)) return { error: 'カスタムの形が正しくありません' };
-  if (data.customs.length > MAX_CUSTOMS) return { error: 'カスタムは' + MAX_CUSTOMS + '件までです' };
+  // カスタム情報をチェック
+  if (!Array.isArray(data.customs)) {
+    return { error: 'カスタムの形が正しくありません' };
+  }
+  if (data.customs.length > MAX_CUSTOMS) {
+    return { error: 'カスタムは' + MAX_CUSTOMS + '件までです' };
+  }
 
   const customs = [];
   for (let i = 0; i < data.customs.length; i++) {
     const item = data.customs[i] || {};
     const prefix = 'カスタム' + (i + 1) + '件目：';
+
+    // カスタム1件の基本情報をチェック
     const checked = pickFields(item, CUSTOM_FIELDS, prefix);
     if (checked.error) return checked;
     const custom = checked.result;
 
-    if (!CATEGORIES.includes(custom.category)) return { error: prefix + 'カテゴリを選んでください' };
+    // カテゴリが許可されたものか確認
+    if (!CATEGORIES.includes(custom.category)) {
+      return { error: prefix + 'カテゴリを選んでください' };
+    }
+
+    // 取付日が YYYY-MM-DD 形式か確認
     if (custom.installedOn && !/^\d{4}-\d{2}-\d{2}$/.test(custom.installedOn)) {
       return { error: prefix + '取付日の形が正しくありません' };
     }
+
+    // 費用が整数か確認
     if (custom.price && !/^\d+$/.test(custom.price)) {
       return { error: prefix + '費用は数字だけで入力してください' };
     }
-    custom.id = Number(item.id) || 0;   // 0 なら新しく追加するカスタム
+
+    // ID: 0 は新規作成、0以外は既存のカスタムを更新
+    custom.id = Number(item.id) || 0;
     customs.push(custom);
   }
 
@@ -200,31 +288,52 @@ function checkCard(data) {
   return { car, customs };
 }
 
-// ===== 返事を送る・受け取る =======================================
+// ===== HTTP リクエスト・レスポンス処理 ==========================
 
+// JSON データをレスポンスで返す
+// status：HTTP ステータスコード（200 = OK、404 = 見つからない等）
+// data：レスポンス本体（自動的に JSON 文字列に変換される）
 function sendJson(res, status, data) {
   res.writeHead(status, { 'Content-Type': MIME['.json'] });
   res.end(JSON.stringify(data));
 }
 
-// 送られてきた中身を最後まで受け取る。大きすぎたら途中でやめる
+// リクエストの本体（POST データなど）をバイナリバッファで受け取る
+// limit：最大バイト数（超過したら途中で中断）
+// 戻り値：受け取ったデータを連結した Buffer オブジェクト
 async function readBuffer(req, limit) {
-  const chunks = [];
-  let size = 0;
+  const chunks = [];    // 受け取ったデータの断片を蓄積
+  let size = 0;         // 受け取った総バイト数
+
+  // リクエストボディをストリーム処理（大容量対応）
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new HttpError(413, '送られたデータが大きすぎます');
+
+    // サイズ制限超過なら処理中断
+    if (size > limit) {
+      throw new HttpError(413, '送られたデータが大きすぎます');
+    }
+
     chunks.push(chunk);
   }
+
+  // 全データを連結して返す
   return Buffer.concat(chunks);
 }
 
+// JSON データをリクエストから読み込む
+// CSRF（別サイトからの不正リクエスト）防止：Content-Type をチェック
 async function readJson(req) {
-  // JSON と名乗っていないものは受け取らない（別のサイトのフォームから送れないようにする）
+  // Content-Type が application/json でないものは受け取らない
+  // （別サイトのフォームから誤送信されるのを防止）
   if (!String(req.headers['content-type']).startsWith('application/json')) {
     throw new HttpError(415, 'データの種類が違います');
   }
+
+  // JSON の最大サイズまでバッファ読み込み
   const buffer = await readBuffer(req, MAX_JSON);
+
+  // JSON を解析（不正な形式なら例外発生）
   try {
     return JSON.parse(buffer.toString('utf8'));
   } catch {
@@ -232,81 +341,120 @@ async function readJson(req) {
   }
 }
 
-// エラーの番号（400 や 404）とメッセージをまとめて投げるためのもの
+// HTTP エラーを表現するクラス
+// ステータスコード（400、404 等）とエラーメッセージを格納
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
-    this.status = status;
+    this.status = status;  // HTTP ステータスコード（上位の catch で使用）
   }
 }
 
-// ===== 本人かどうかの確認 =========================================
+// ===== 認可・所有者確認 =========================================
 
-// 本人の車だけを返す。違えばエラー
-//   公開しているとき … ログインしているアカウントの車か
-//   このパソコンで使うとき … 編集キーが合っているか
+// リクエストが本当にその車の所有者からのものかを確認
+// 本人が確認できればその車の情報を返す、違えば HttpError を投げる
+// 公開モード時：ログイン中のアカウントが所有しているか
+// ローカルモード時：リクエストヘッダの編集キーが一致しているか
 async function requireOwner(req, slug) {
+  // 車をスラッグ（短い ID）で検索
   const car = await db.findCar(slug);
   if (!car) throw new HttpError(404, 'この車は登録されていません');
+
   if (PUBLIC_MODE) {
+    // 公開モード：ログインしているか、かつそのアカウントが所有者か確認
     if (!req.user || Number(car.userId) !== req.user.userId) {
       throw new HttpError(403, 'この車を直せるのは、登録したアカウントだけです');
     }
     return car;
   }
+
+  // ローカルモード：リクエストヘッダの編集キーを照合
   if (!security.isSameKey(req.headers['x-edit-key'] || '', car.editKey)) {
     throw new HttpError(403, '編集キーが違います');
   }
   return car;
 }
 
-// 見るだけの人に返すデータ。編集キーと、非公開の費用は取り除く
+// 見た人に返すデータ（非表示情報を削除）
+// 本人以外が見るときは、編集キーと DB上の ID を隠す
+// また、個人情報保護のため、所有者が「費用非公開」に設定した場合は金額を削除
 async function publicCard(car) {
+  // 編集キーと内部 ID を除外（...car で他の全フィールドを取得）
   const { editKey, id, ...card } = car;
+  // カスタム情報を加えて返す（DB から該当レコードを全て取得）
   card.customs = (await db.listCustoms(car.id)).map((c) => {
+    // 所有者が費用非公開に設定した場合、金額を空文字にして隠す
     if (!car.showPrice) c.price = '';
     return c;
   });
   return card;
 }
 
-// QRコードに入れるアドレスの前半部分
-// スマホから読むときは localhost では開けないので、.env の APP_URL を使う
+// QRコードと共有リンク用の base URL を生成
+// ローカルテスト時：localhost:3001
+// Render.com 公開時：env で指定された https:// のドメイン
 function baseUrl(req) {
+  // APP_URL が .env で指定されていれば使用、なければリクエストの Host ヘッダから組み立て
   return APP_URL || 'http://' + req.headers.host;
 }
 
-// ===== ログイン =================================================
+// ===== セッション・ログイン管理 ================================
 
-// Cookie の合言葉から、ログイン中のアカウント（または管理者）を調べる
+// Cookie から読み込んだトークンを DB で検証して、ログイン情報を取得
+// 戻り値：セッション情報オブジェクト、または undefined（ログイン状態でない場合）
 async function findLogin(req, cookieName, role) {
+  // ブラウザの Cookie から合言葉（トークン）を抽出
   const token = auth.readCookie(req, cookieName);
-  if (!token) return undefined;
+  if (!token) return undefined;  // Cookie がなければ未ログイン
+
+  // トークンをハッシュ化して DB で検索（元のトークンは保存しない for セキュリティ）
   return db.findSession(auth.hashToken(token), role);
 }
 
-// ログインさせる。合言葉を作って DB に入れ、Cookie でブラウザに渡す
+// ユーザーまたは管理者をログイン状態にする
+// 新しいセッションを DB に記録し、ブラウザに Cookie で返す
 async function startSession(res, userId, role) {
+  // セッションの有効期間を決定（管理者は短く、ユーザーは長く）
   const seconds = role === 'admin' ? ADMIN_SESSION_SECONDS : USER_SESSION_SECONDS;
+
+  // 新しい合言葉（トークン）を生成
   const { token, tokenHash } = auth.newToken();
-  await db.createSession(tokenHash, userId, role, new Date(Date.now() + seconds * 1000).toISOString());
+
+  // DB にセッション情報を記録（トークンはハッシュ化して保存）
+  await db.createSession(
+    tokenHash,
+    userId,
+    role,
+    new Date(Date.now() + seconds * 1000).toISOString()  // 有効期限
+  );
+
+  // ブラウザに Cookie を設定して返す
   const cookie = role === 'admin'
     ? auth.makeCookie(ADMIN_COOKIE, token, { path: ADMIN_PATH, maxAge: seconds, secure: PUBLIC_MODE })
     : auth.makeCookie(USER_COOKIE, token, { maxAge: seconds, secure: PUBLIC_MODE });
   res.setHeader('Set-Cookie', cookie);
 }
 
-// ログアウトさせる。DB の印を消して、Cookie も消す
+// ログアウト：DB からセッション記録を削除、ブラウザの Cookie も消す
 async function endSession(req, res, role) {
+  // 削除対象の Cookie 名を決定
   const name = role === 'admin' ? ADMIN_COOKIE : USER_COOKIE;
+
+  // ブラウザから現在の合言葉を読み込んで DB から削除
   const token = auth.readCookie(req, name);
   if (token) await db.deleteSession(auth.hashToken(token));
+
+  // ブラウザの Cookie を削除（maxAge: 0 で上書きして消す）
   res.setHeader('Set-Cookie', auth.makeCookie(name, '', {
-    path: role === 'admin' ? ADMIN_PATH : '/', maxAge: 0, secure: PUBLIC_MODE,
+    path: role === 'admin' ? ADMIN_PATH : '/',
+    maxAge: 0,
+    secure: PUBLIC_MODE,
   }));
 }
 
-// 送られてきたログインIDとパスワードを取り出す（IDは小文字にそろえる）
+// ログイン画面から送信された ID とパスワードを抽出
+// ID は比較時に小文字にそろえる（統一・単純化のため）
 async function readLoginForm(req) {
   const data = await readJson(req);
   return {
@@ -682,6 +830,16 @@ async function handle(req, res, canEdit) {
   const page = pathname.match(/^\/card\/[\w-]+(?:\/(qr|pdf|print))?$/);
   if (page) {
     const files = { qr: 'share.html', pdf: 'pdf.html', print: 'print.html' };
+
+    // QRコードページへのアクセス時：セッションクッキーをクリアする
+    // （QRコードは他人に共有されるため、オーナーのセッションを継続すべきでない）
+    if (page[1] === 'qr') {
+      res.setHeader('Set-Cookie', [
+        ADMIN_SESSION_NAME + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+        USER_SESSION_NAME + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+      ]);
+    }
+
     return sendFile(res, path.join(PUBLIC_DIR, files[page[1]] || 'card.html'));
   }
 
