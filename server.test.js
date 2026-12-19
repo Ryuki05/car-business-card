@@ -3,20 +3,24 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { once } = require('node:events');
 
-test('QRページを表示し、セッションCookieを正しいパスで消去する', async (t) => {
+test('QRページと紹介ページはセッションCookieを消去しない', async (t) => {
   process.env.PUBLIC_MODE = '1';
   process.env.PORT = '0';
   process.env.APP_URL = '';
   process.env.RENDER_EXTERNAL_URL = '';
 
   const dbPath = require.resolve('./db');
+  let sessionLookups = 0;
   require.cache[dbPath] = {
     id: dbPath,
     filename: dbPath,
     loaded: true,
     exports: {
       ready: Promise.resolve(),
-      findSession: async () => ({ userId: 1 }),
+      findSession: async () => {
+        sessionLookups++;
+        return { userId: 1 };
+      },
     },
   };
 
@@ -55,12 +59,15 @@ test('QRページを表示し、セッションCookieを正しいパスで消去
   const qr = await get('/card/example/qr');
   assert.equal(qr.status, 200, qr.body);
   assert.match(qr.body, /share\.js/);
-  assert.deepEqual(qr.cookies, [
-    'cbc_admin=; Path=/Caradmin; Max-Age=0; HttpOnly; SameSite=Lax; Secure',
-    'cbc_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure',
-  ]);
+  assert.equal(qr.cookies, undefined);
+  assert.equal(sessionLookups, 1);
 
   const profile = await get('/card/example');
   assert.equal(profile.status, 200);
   assert.equal(profile.cookies, undefined);
+  assert.equal(sessionLookups, 1);
+
+  const managed = await get('/card/example?manage=1');
+  assert.equal(managed.status, 200);
+  assert.equal(sessionLookups, 2);
 });

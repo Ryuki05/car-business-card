@@ -165,6 +165,15 @@ async function setup() {
     )
   `);
 
+  await run(`
+    CREATE TABLE IF NOT EXISTS exchanged_cars (
+      "userId" INTEGER NOT NULL REFERENCES users("id") ON DELETE CASCADE,
+      "carId" INTEGER NOT NULL REFERENCES cars("id") ON DELETE CASCADE,
+      "savedAt" TEXT NOT NULL,
+      PRIMARY KEY ("userId", "carId")
+    )
+  `);
+
   // ここから下は、前の版で作った DB を使えるようにするためのもの
   if (usePg) {
     await run('ALTER TABLE cars ADD COLUMN IF NOT EXISTS "userId" INTEGER NOT NULL DEFAULT 0');
@@ -272,6 +281,7 @@ async function deleteCar(carId) {
   return transaction(async (db) => {
     const [car] = await db('SELECT "photo" FROM cars WHERE "id" = ?', [carId]);
     const photos = [car.photo, ...(await listCustoms(carId, db)).map((c) => c.photo)];
+    await db('DELETE FROM exchanged_cars WHERE "carId" = ?', [carId]);
     await db('DELETE FROM customs WHERE "carId" = ?', [carId]);
     await db('DELETE FROM cars WHERE "id" = ?', [carId]);
     return photos.filter(Boolean);
@@ -346,6 +356,27 @@ async function listCarsOfUser(userId) {
   return run('SELECT "slug", "maker", "model" FROM cars WHERE "userId" = ? ORDER BY "updatedAt" DESC', [userId]);
 }
 
+async function listExchangedCars(userId) {
+  await ready;
+  return run(
+    'SELECT c."slug", c."maker", c."model", c."katashiki", c."ownerName", e."savedAt" ' +
+    'FROM exchanged_cars e JOIN cars c ON c."id" = e."carId" ' +
+    'WHERE e."userId" = ? ORDER BY e."savedAt" DESC, c."slug"',
+    [userId]);
+}
+
+async function saveExchangedCar(userId, carId) {
+  await ready;
+  await run('INSERT INTO exchanged_cars ("userId", "carId", "savedAt") VALUES (?, ?, ?) ' +
+            'ON CONFLICT ("userId", "carId") DO NOTHING', [userId, carId, new Date().toISOString()]);
+}
+
+async function removeExchangedCar(userId, slug) {
+  await ready;
+  await run('DELETE FROM exchanged_cars WHERE "userId" = ? AND "carId" IN ' +
+            '(SELECT "id" FROM cars WHERE "slug" = ?)', [userId, slug]);
+}
+
 // ===== ログイン中の印 =============================================
 
 async function createSession(tokenHash, userId, role, expiresAt) {
@@ -401,6 +432,7 @@ async function deleteUser(userId) {
   for (const car of await run('SELECT "id" FROM cars WHERE "userId" = ?', [userId])) {
     photos.push(...await deleteCar(Number(car.id)));
   }
+  await run('DELETE FROM exchanged_cars WHERE "userId" = ?', [userId]);
   await run('DELETE FROM sessions WHERE "userId" = ? AND "role" = \'user\'', [userId]);
   await run('DELETE FROM users WHERE "id" = ?', [userId]);
   return photos;
@@ -410,6 +442,7 @@ module.exports = {
   ready, usePg, findCar, listCustoms, createCar, updateCar, deleteCar, setPhoto,
   savePhotoData, loadPhotoData, removePhotoData,
   createUser, findUserByLoginId, setUserPassword, listCarsOfUser,
+  listExchangedCars, saveExchangedCar, removeExchangedCar,
   createSession, findSession, deleteSession,
   listUsers, listAllCars, deleteUser,
 };

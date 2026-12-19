@@ -671,8 +671,10 @@ async function handle(req, res, canEdit) {
     if (method === 'POST' && pathname.startsWith('/api/auth/')) {
       return handleAuth(req, res, pathname, ip);
     }
-    // ログインしているアカウント。していなければ見るだけ
-    req.user = await findLogin(req, USER_COOKIE, 'user');
+    // 紹介ページを開くだけではログイン情報を使用しない
+    const publicProfile = method === 'GET' && /^\/card\/[\w-]+$/.test(pathname) &&
+      url.searchParams.get('manage') !== '1';
+    if (!publicProfile) req.user = await findLogin(req, USER_COOKIE, 'user');
     canEdit = Boolean(req.user);
   }
 
@@ -690,6 +692,24 @@ async function handle(req, res, canEdit) {
   if (isRead && pathname === '/api/my/cars' && PUBLIC_MODE) {
     if (!req.user) throw new HttpError(401, 'ログインしてください');
     return sendJson(res, 200, await db.listCarsOfUser(req.user.userId));
+  }
+
+  if (pathname === '/api/my/exchanged' && method === 'GET' && PUBLIC_MODE) {
+    if (!req.user) throw new HttpError(401, 'ログインしてください');
+    return sendJson(res, 200, await db.listExchangedCars(req.user.userId));
+  }
+
+  const exchanged = pathname.match(/^\/api\/my\/exchanged\/([\w-]+)$/);
+  if (exchanged && PUBLIC_MODE && (method === 'POST' || method === 'DELETE')) {
+    if (!req.user) throw new HttpError(401, 'ログインしてください');
+    if (method === 'POST') {
+      const car = await db.findCar(exchanged[1]);
+      if (!car) throw new HttpError(404, 'この車は登録されていません');
+      await db.saveExchangedCar(req.user.userId, car.id);
+    } else {
+      await db.removeExchangedCar(req.user.userId, exchanged[1]);
+    }
+    return sendJson(res, 200, { ok: true });
   }
 
   // 画面の選択肢に使うカテゴリの一覧
@@ -830,15 +850,6 @@ async function handle(req, res, canEdit) {
   const page = pathname.match(/^\/card\/[\w-]+(?:\/(qr|pdf|print))?$/);
   if (page) {
     const files = { qr: 'share.html', pdf: 'pdf.html', print: 'print.html' };
-
-    // QRコードページへのアクセス時：セッションクッキーをクリアする
-    // （QRコードは他人に共有されるため、オーナーのセッションを継続すべきでない）
-    if (page[1] === 'qr') {
-      res.setHeader('Set-Cookie', [
-        auth.makeCookie(ADMIN_COOKIE, '', { path: ADMIN_PATH, maxAge: 0, secure: PUBLIC_MODE }),
-        auth.makeCookie(USER_COOKIE, '', { maxAge: 0, secure: PUBLIC_MODE }),
-      ]);
-    }
 
     return sendFile(res, path.join(PUBLIC_DIR, files[page[1]] || 'card.html'));
   }

@@ -33,6 +33,7 @@ const CUSTOM_LABELS = [
 
 // DOM 取得のショートカット関数
 const $ = (id) => document.getElementById(id);
+const publicView = new URLSearchParams(location.search).get('manage') !== '1';
 
 // 数値を日本語の通貨形式に変換
 // 例：1000 → "1,000円"
@@ -170,13 +171,29 @@ $('copyEdit').addEventListener('click', () => {
   copyText($('editUrl'), $('copyEdit'));
 });
 
+$('saveExchange').addEventListener('click', async () => {
+  const button = $('saveExchange');
+  const slug = location.pathname.split('/')[2];
+  button.disabled = true;
+  try {
+    await api('/api/my/exchanged/' + encodeURIComponent(slug), { method: 'POST' });
+    $('exchangeNotice').textContent = 'ログイン中のアカウントに保存しました。';
+  } catch (error) {
+    $('exchangeNotice').textContent = error.message === 'ログインしてください'
+      ? '保存するには、別のタブで自分のアカウントにログインしてください。'
+      : error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 // ===== ページ読み込み・表示処理 ===================================
 
 // common.js の startCarPage 関数で、URL パラメータから車を取得して処理
 // car：取得した車情報オブジェクト
 startCarPage(async (car) => {
   // カテゴリのリストを取得（カスタムのグループ分けに使用）
-  const categories = await api('/api/categories');
+  const categories = await api('/api/categories', publicView ? { credentials: 'omit' } : {});
 
   // 車の基本情報を表示
   // textContent は XSS 対策のため、HTML タグを入力値に含めても安全
@@ -192,8 +209,8 @@ startCarPage(async (car) => {
     $('photo').hidden = false;
   }
 
-  // SNS リンクボタンを表示
-  showSns(car);
+  // 紹介ページから別のページへ移動するリンクは表示しない
+  if (!publicView) showSns(car);
 
   // 仕様テーブルを生成
   $('spec').innerHTML = rows(car, SPEC_LABELS);
@@ -202,5 +219,10 @@ startCarPage(async (car) => {
   showCustoms(car.customs, categories);
 
   // 本人ならば編集ボタンを表示
-  await showOwnerBox(car.slug);
-});
+  if (publicView) {
+    const info = await api('/api/info', { credentials: 'omit' });
+    $('exchangeBox').hidden = !info.accounts;
+  } else {
+    await showOwnerBox(car.slug);
+  }
+}, publicView);

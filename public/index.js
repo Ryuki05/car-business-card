@@ -331,7 +331,7 @@ form.addEventListener('submit', async (e) => {
     }
 
     // 保存完了 → 愛車プロフィール画面に遷移
-    location.href = '/card/' + editing.slug;
+    location.href = '/card/' + editing.slug + '?manage=1';
   } catch (error) {
     // エラー時：空になったカスタム欄を1つ戻す
     if (customsArea.children.length === 0) {
@@ -419,7 +419,7 @@ async function showMyCars() {
   // 一覧の HTML を生成
   document.getElementById('myCars').innerHTML = cars.map((c) =>
     '<li><span>' + escapeHtml(c.title) + '</span>' +
-    '<a class="btn small-btn" href="/card/' + escapeHtml(c.slug) + '">見る</a>' +
+    '<a class="btn small-btn" href="/card/' + encodeURIComponent(c.slug) + '?manage=1">見る</a>' +
     '<button type="button" class="small-btn secondary" data-edit="' + escapeHtml(c.slug) + '">編集</button></li>'
   ).join('');
 }
@@ -437,6 +437,37 @@ document.getElementById('myCars').addEventListener('click', async (e) => {
     form.scrollIntoView({ behavior: 'smooth' });
   } catch (error) {
     showNotice(error.message);
+  }
+});
+
+async function showExchangedCars() {
+  const notice = document.getElementById('exchangedNotice');
+  try {
+    const cars = await api('/api/my/exchanged');
+    notice.textContent = cars.length ? '' : 'まだ名刺交換した車はありません。';
+    document.getElementById('exchangedCars').innerHTML = cars.map((car) =>
+      '<tr><td>' + escapeHtml(car.ownerName) + '</td>' +
+      '<td>' + escapeHtml(car.maker + ' ' + car.model) + '</td>' +
+      '<td>' + escapeHtml(car.katashiki) + '</td>' +
+      '<td><a href="/card/' + encodeURIComponent(car.slug) + '">見る</a> ' +
+      '<button type="button" class="small-btn secondary" data-remove-exchange="' +
+      escapeHtml(car.slug) + '">一覧から削除</button></td></tr>'
+    ).join('');
+  } catch (error) {
+    notice.textContent = error.message;
+  }
+}
+
+document.getElementById('exchangedCars').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-remove-exchange]');
+  if (!button) return;
+  button.disabled = true;
+  try {
+    await api('/api/my/exchanged/' + encodeURIComponent(button.dataset.removeExchange), { method: 'DELETE' });
+    await showExchangedCars();
+  } catch (error) {
+    document.getElementById('exchangedNotice').textContent = error.message;
+    button.disabled = false;
   }
 });
 
@@ -463,6 +494,10 @@ async function start() {
   if (info.accounts) {
     document.getElementById('accountName').textContent = info.loginId;
     document.getElementById('accountBox').hidden = false;
+    if (info.canEdit) {
+      document.getElementById('exchangedCard').hidden = false;
+      await showExchangedCars();
+    }
   }
 
   // 編集用URL（/#edit=車のID.編集キー）で開かれたら、その車を読み込む

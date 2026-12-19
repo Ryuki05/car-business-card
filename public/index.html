@@ -26,6 +26,17 @@
     <button type="button" class="small-btn secondary" id="logoutButton">ログアウト</button>
   </div>
 
+  <section class="card" id="exchangedCard" hidden>
+    <h2>名刺交換した車</h2>
+    <p id="exchangedNotice" role="status" aria-live="polite"></p>
+    <div class="exchanged-table">
+      <table class="spec">
+        <thead><tr><th>ニックネーム</th><th>車</th><th>型式</th><th>操作</th></tr></thead>
+        <tbody id="exchangedCars"></tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- ===== 登録済み車一覧 ===== -->
   <!-- このブラウザ（またはこのアカウント）で登録した車のリスト -->
   <!-- クリックで編集画面に切り替え -->

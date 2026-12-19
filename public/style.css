@@ -94,6 +94,8 @@ a { color: var(--yellow); }
 /* 画像は最大幅を 100% に。コンテナに合わせて自動縮小 */
 img { max-width: 100%; }
 
+.exchanged-table { overflow-x: auto; }
+
 /* 小さいテキスト。補助情報など */
 .small {
   color: var(--muted);

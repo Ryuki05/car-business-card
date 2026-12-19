@@ -152,7 +152,7 @@ async function renderMenu(slug) {
   if (target) {
     const base = '/card/' + encodeURIComponent(target);
     links.push(
-      [base, '愛車のプロフィール'],
+      [base + '?manage=1', '愛車のプロフィール'],
       [base + '/qr', '紹介用QRコード'],
       [base + '/pdf', 'PDFダウンロード'],
       [base + '/print', '名刺の印刷'],
@@ -223,37 +223,24 @@ document.addEventListener('keydown', (e) => {
 
 // URL パスから車 ID を抽出して、サーバーから車情報を読み込み、描画関数に渡す
 // render：描画関数（car 情報を受け取って DOM を操作）
-// isQrPage（オプション）：true だと QRコードページ（/card/{slug}/qr）扱い
-//   QR ページではメニューを最小化し、セッション/ログイン情報をリセット
-async function startCarPage(render, isQrPage = false) {
+// publicView：紹介ページではナビゲーションとログイン情報を使わない
+async function startCarPage(render, publicView = false) {
   // URL パスから車 ID と ページタイプを抽出
   const pathParts = location.pathname.split('/');
   const slug = pathParts[2];
-  const pageType = pathParts[3];  // 'qr', 'print', 'pdf' など
-
-  // 複数の方法で QRページを判定（ローカルキャッシュ問題対応）
-  if (pageType === 'qr' || document.querySelector('meta[name="page-type"][content="qr"]')) {
-    isQrPage = true;
-  }
-
   const loading = document.getElementById('loading');
   try {
-    if (isQrPage) {
-      // QRコードページ：ログイン状態をリセット（他人のアカウントで開く可能性が高いため）
-      infoCache = null;
-
-      // メニューは表示しない（QRページは他人に共有されるため、ナビゲーション不要）
+    if (publicView) {
       const bar = document.getElementById('topbar');
-      if (bar) {
-        bar.innerHTML = '';  // ナビゲーションバーを空にする
-      }
+      if (bar) bar.hidden = true;
     } else {
       // 通常ページ：上部メニューを描画
       renderMenu(slug);
     }
 
     // 車情報を API で取得
-    const car = await api('/api/cars/' + encodeURIComponent(slug));
+    const car = await api('/api/cars/' + encodeURIComponent(slug),
+      publicView ? { credentials: 'omit' } : {});
 
     // ページタイトルを「メーカー 車名」に更新
     document.title = car.maker + ' ' + car.model + '｜カー名刺';

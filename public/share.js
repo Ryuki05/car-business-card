@@ -16,8 +16,7 @@ $('copy').addEventListener('click', () => {
 
 // ===== ページ読み込み・表示処理 ===================================
 
-// common.js の startCarPage 関数を「QRコードページ用」として呼び出す
-// isQrPage=true により、ナビゲーションメニューを非表示、ログイン状態をリセット
+// common.js の startCarPage 関数で車情報を読み込む
 // car：取得した車情報オブジェクト
 startCarPage((car) => {
   // 車の情報（メーカー・車名）を表示
@@ -33,4 +32,4 @@ startCarPage((car) => {
   // ローカルモード警告の表示判定
   // localhost://(port) の場合、スマホから QR コードが読み込めない
   $('localWarning').hidden = !isLocalUrl(car.shareUrl);
-}, true);  // 第2引数 true：QRコードページ として処理
+});
