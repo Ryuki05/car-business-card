@@ -402,18 +402,6 @@ function addErrorCorrection(version, data) {
 
 // ---------- 3. マス目に置く ----------
 
-// マスクの条件（8種類）。条件に当てはまるマスの白黒を反転する
-const MASKS = [
-  (x, y) => (x + y) % 2 === 0,
-  (x, y) => y % 2 === 0,
-  (x, y) => x % 3 === 0,
-  (x, y) => (x + y) % 3 === 0,
-  (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
-  (x, y) => (x * y) % 2 + (x * y) % 3 === 0,
-  (x, y) => ((x * y) % 2 + (x * y) % 3) % 2 === 0,
-  (x, y) => ((x + y) % 2 + (x * y) % 3) % 2 === 0,
-];
-
 function buildMatrix(version, codewords, mask) {
   const size = version * 4 + 17;
   const grid = Array.from({ length: size }, () => new Array(size).fill(false));    // true が黒
