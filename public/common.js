@@ -136,7 +136,7 @@ async function logout() {
 // slug：現在表示している車の ID（QR・PDF ダウンロード等にリンク）
 async function renderMenu(slug) {
   // 編集できるかどうかを判定（失敗時はデフォルトで「できない」）
-  const { canEdit, accounts } = await getInfo();
+  const { canEdit, accounts, loginId } = await getInfo();
 
   // メニューから開く対象の車を決定
   // slug が指定されていなければ、自分の車リストから最初の1台
@@ -171,6 +171,9 @@ async function renderMenu(slug) {
   const bar = document.getElementById('topbar');
   bar.innerHTML =
     '<a class="brand" href="' + home + '">カー名刺</a>' +
+    (accounts && canEdit && loginId
+      ? '<span class="topbar-user">ログイン中：' + escapeHtml(loginId) + '</span>'
+      : '') +
     '<button type="button" class="menu-button" aria-expanded="false" aria-controls="menu">' +
     '<span class="bars" aria-hidden="true"></span>メニュー</button>' +
     '<ul class="menu" id="menu" hidden>' +
