@@ -145,13 +145,14 @@
           <textarea name="comment" maxlength="1000" rows="4" placeholder="例：街乗りもサーキットも楽しめる仕様を目指しています"></textarea>
         </label>
         <!-- 車の写真 -->
-        <div class="full">
+        <div class="full photo-field">
           <label>車の写真（ナンバープレート・人の顔・自宅が写っていないもの）
             <input type="file" id="carPhoto" accept="image/jpeg,image/png">
           </label>
           <!-- 既に保存されている写真を表示 -->
           <div class="photo-now" id="carPhotoNow" hidden>
             <img alt="今の写真">
+            <button type="button" class="small-btn secondary edit-photo">写真を編集</button>
             <label class="check"><input type="checkbox" id="carPhotoDelete">この写真を消す</label>
           </div>
         </div>
@@ -256,13 +257,14 @@
         <textarea data-key="memo" maxlength="2000" rows="4"></textarea>
       </label>
       <!-- パーツの写真 -->
-      <div class="full">
+      <div class="full photo-field">
         <label>パーツの写真
           <input type="file" class="part-photo" accept="image/jpeg,image/png">
         </label>
         <!-- 既に保存されている写真を表示 -->
         <div class="photo-now" hidden>
           <img alt="今の写真">
+          <button type="button" class="small-btn secondary edit-photo">写真を編集</button>
           <label class="check"><input type="checkbox" class="part-photo-delete">この写真を消す</label>
         </div>
       </div>
@@ -276,9 +278,44 @@
   </fieldset>
 </template>
 
+<!-- ===== 写真編集：範囲調整とナンバーの塗りつぶし ===== -->
+<dialog id="photoEditor" aria-labelledby="photoEditorTitle">
+  <h2 id="photoEditorTitle">写真を編集する</h2>
+  <p id="photoEditorHelp">白枠内が保存されます。写真をドラッグするか、スライダーで位置と拡大率を調整してください。</p>
+  <!-- 白枠に収まった部分だけが写真として保存される -->
+  <canvas id="photoCanvas" width="1600" height="1200" aria-label="写真の編集プレビュー"></canvas>
+  <!-- 写真の縦横比・拡大率・表示位置 -->
+  <div id="cropControls">
+    <label>写真の縦横比
+      <select id="photoRatio">
+        <option value="4:3">4:3</option>
+        <option value="16:9">16:9</option>
+      </select>
+    </label>
+    <label>拡大率 <input id="photoZoom" type="range" min="100" max="300" value="100"></label>
+    <label>左右の位置 <input id="photoX" type="range" min="-100" max="100" value="0"></label>
+    <label>上下の位置 <input id="photoY" type="range" min="-100" max="100" value="0"></label>
+  </div>
+  <!-- 範囲確定後に表示する塗りつぶしの操作 -->
+  <div id="drawControls" hidden>
+    <label>ペンの太さ <input id="photoBrush" type="range" min="10" max="150" value="60"></label>
+    <button type="button" id="clearDrawing" class="secondary small-btn">塗りつぶしをやり直す</button>
+  </div>
+  <p id="photoEditorNotice" class="notice" role="alert"></p>
+  <div class="button-row">
+    <button type="button" id="photoNext">範囲を決める</button>
+    <button type="button" id="photoApply" hidden>この写真を使う</button>
+    <button type="button" id="photoBack" class="secondary" hidden>範囲を変更</button>
+    <button type="button" id="photoCancel" class="secondary">キャンセル</button>
+  </div>
+  <p class="small">ナンバーや顔は黒く塗りつぶしてください。確認後にフォームを保存すると、加工前の写真には戻せません。</p>
+</dialog>
+
 <!-- ===== スクリプト読み込み ===== -->
 <!-- common.js：全画面で共通の関数・定数 -->
 <script src="/common.js"></script>
+<!-- photo-editor.js：写真の切り抜き・塗りつぶし -->
+<script src="/photo-editor.js"></script>
 <!-- index.js：このページの動作制御 -->
 <script src="/index.js"></script>
 </body>

@@ -24,6 +24,10 @@ let editing = null;
 
 // カテゴリ（エンジン、ホイール等）の選択肢リスト
 let categories = [];
+// 写真欄ごとに、まだサーバーへ保存していない加工済み画像を保持
+const pendingPhotos = new WeakMap();
+// 編集画面を開いている間はフォームの保存を止める
+let photoEditing = false;
 
 // ===== カスタム入力欄の操作 ======================================
 
@@ -73,6 +77,9 @@ function renumber() {
 // area：写真表示用の DOM 要素
 // photo：写真ファイル名（サーバー上の uploads フォルダに保存）
 function showPhoto(area, photo) {
+  // 保存済み写真に切り替えるときは、古いプレビューを解放する
+  discardPendingPhoto(area);
+  area.dataset.photo = photo || '';
   area.hidden = !photo;
   if (photo) {
     area.querySelector('img').src = '/uploads/' + encodeURIComponent(photo);
@@ -80,6 +87,58 @@ function showPhoto(area, photo) {
   // チェックボックス「写真を消す」をリセット
   area.querySelector('input').checked = false;
 }
+
+// 加工済みプレビューの URL と一時データを解放
+function discardPendingPhoto(area) {
+  const pending = pendingPhotos.get(area);
+  if (pending) URL.revokeObjectURL(pending.url);
+  pendingPhotos.delete(area);
+}
+
+// 新しい写真または登録済み写真を編集し、確定した結果だけを一時保存
+async function editPhoto(area, source) {
+  if (photoEditing) return;
+  photoEditing = true;
+  saveButton.disabled = true;
+  try {
+    // 再編集するときは未保存の写真を優先し、なければ登録済み写真を取得
+    let blob = source || pendingPhotos.get(area)?.blob;
+    if (!blob) {
+      const response = await fetch('/uploads/' + encodeURIComponent(area.dataset.photo));
+      if (!response.ok) throw new Error('登録済みの写真を読み込めませんでした。');
+      blob = await response.blob();
+    }
+    const result = await openPhotoEditor(blob);
+    if (!result) return;
+    // キャンセル時は元の写真を残し、確定時だけプレビューを置き換える
+    discardPendingPhoto(area);
+    const url = URL.createObjectURL(result);
+    pendingPhotos.set(area, { blob: result, url });
+    area.querySelector('img').src = url;
+    area.querySelector('input').checked = false;
+    area.hidden = false;
+  } catch (error) {
+    showNotice('写真を編集できませんでした：' + error.message);
+  } finally {
+    photoEditing = false;
+    saveButton.disabled = false;
+  }
+}
+
+// ファイルを選んだら編集画面を開く。同じファイルを再選択できるよう入力値は消す
+form.addEventListener('change', (event) => {
+  const input = event.target;
+  if (!input.matches('input[type="file"]')) return;
+  const file = input.files[0];
+  input.value = '';
+  if (file) editPhoto(input.closest('.photo-field').querySelector('.photo-now'), file);
+});
+
+// 既存の写真・加工済みプレビューの再編集
+form.addEventListener('click', (event) => {
+  const button = event.target.closest('.edit-photo');
+  if (button) editPhoto(button.closest('.photo-now'));
+});
 
 // カスタム欄の「上へ」「下へ」「消す」ボタンの処理
 customsArea.addEventListener('click', (e) => {
@@ -99,6 +158,7 @@ customsArea.addEventListener('click', (e) => {
   }
   if (action === 'remove') {
     if (confirm('この項目を消しますか？（保存すると反映されます）')) {
+      discardPendingPhoto(box.querySelector('.photo-now'));
       box.remove();
     }
   }
@@ -165,7 +225,8 @@ function isEmpty(box) {
   // テキスト入力欄に何か書かれている
   const typed = [...box.querySelectorAll('[data-key]')].some((i) => i.value.trim() !== '');
   // または写真がアップロードされている
-  const hasFile = box.querySelector('.part-photo').files[0];
+  const area = box.querySelector('.photo-now');
+  const hasFile = pendingPhotos.has(area) && !area.querySelector('input').checked;
   return !typed && !hasFile;
 }
 
@@ -201,53 +262,25 @@ function collect() {
   return data;
 }
 
-// ===== 写真の圧縮・処理 ============================================
-
-// 写真ファイルを圧縮（1600px 以下に縮小 + JPEG 85% 品質）
-// 副作用：撮影場所（GPS）などのメタデータも一緒に削除される
-async function shrinkPhoto(file) {
-  // ファイルをイメージビットマップに変換
-  const bitmap = await createImageBitmap(file);
-
-  // 1600px を超えないように縮小率を計算
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-
-  // Canvas に描き直して JPEG エンコード
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext('2d');
-
-  // PNG の透明部分は白で埋める（PNG → JPEG 変換時）
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // ビットマップをキャンバスに描画
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-  // JPEG 形式で圧縮・出力
-  return new Promise((resolve) => {
-    canvas.toBlob(resolve, 'image/jpeg', 0.85);
-  });
-}
-
 // 写真1枚の保存処理
 // url：アップロード先 API エンドポイント
 // fileInput：<input type="file"> 要素（新しい写真）
 // deleteCheck：チェックボックス要素（「写真を消す」）
 async function savePhoto(url, fileInput, deleteCheck) {
-  const file = fileInput.files[0];
+  const area = fileInput.closest('.photo-field').querySelector('.photo-now');
+  const pending = pendingPhotos.get(area);
   const headers = { 'X-Edit-Key': editing.editKey || '' };
 
-  if (file) {
-    // 新しい写真がアップロードされた場合
+  // 削除を選んだ場合は、加工済みの写真より削除を優先
+  if (deleteCheck.checked) {
+    if (area.dataset.photo) await api(url, { method: 'DELETE', headers });
+    showPhoto(area, '');
+  } else if (pending) {
+    // 画面で確定した加工済み JPEG だけをアップロード
     const form = new FormData();
-    form.append('photo', await shrinkPhoto(file), 'photo.jpg');
-    await api(url, { method: 'POST', headers, body: form });
-    fileInput.value = '';  // ファイル入力欄をリセット（再保存時の重複送信を防止）
-  } else if (deleteCheck.checked) {
-    // 「写真を消す」がチェックされた場合
-    await api(url, { method: 'DELETE', headers });
+    form.append('photo', pending.blob, 'photo.jpg');
+    const result = await api(url, { method: 'POST', headers, body: form });
+    showPhoto(area, result.photo);
   }
 }
 
@@ -279,6 +312,9 @@ function showFieldError(error) {
     ? customsArea.children[error.customIndex]?.querySelector('[data-key="' + error.field + '"]')
     : form.elements.namedItem(error.field);
   if (!input) return false;
+  // 折りたたまれた入力欄にもエラーを表示できるようにする
+  const section = input.closest('details');
+  if (section) section.open = true;
   const message = document.createElement('span');
   message.className = 'field-error';
   message.id = 'fieldError';
@@ -294,6 +330,10 @@ function showFieldError(error) {
 // フォーム送信（保存ボタンクリック）
 form.addEventListener('submit', async (e) => {
   e.preventDefault();  // ページの再読み込みを防止
+  if (photoEditing) {
+    showNotice('写真の編集が終わってから保存してください。');
+    return;
+  }
   notice.textContent = '';
   form.querySelectorAll('[aria-invalid="true"]').forEach(clearFieldError);
 
@@ -358,9 +398,9 @@ form.addEventListener('submit', async (e) => {
         );
       }
     } catch (error) {
-      // 写真の保存に失敗した場合、内容は保存されているので、エディタを再開いて写真を選び直せるようにする
-      await openEditor(editing);
-      showNotice('内容は保存しましたが、写真を保存できませんでした：' + error.message);
+      // 保存できなかった写真は画面に残し、再送信できるようにする
+      setEditingUi();
+      showNotice('内容は保存しましたが、写真を保存できませんでした。再度「保存する」を押してください：' + error.message);
       return;
     }
 
@@ -403,6 +443,9 @@ async function openEditor(target) {
     }
   }
 
+  // 別の車を開くときは、前の車の未保存プレビューを解放
+  form.querySelectorAll('.photo-now').forEach(discardPendingPhoto);
+
   // 車の写真
   document.getElementById('carPhoto').value = '';
   showPhoto(document.getElementById('carPhotoNow'), car.photo);
@@ -411,16 +454,20 @@ async function openEditor(target) {
   customsArea.innerHTML = '';
   car.customs.forEach(addCustom);
 
-  // UI を編集モードに切り替え
+  setEditingUi();
+  document.getElementById('customSection').open = car.customs.length > 0;
+
+  showMyCars();
+  await renderMenu(editing.slug);  // メニューの行き先をこの車に更新
+}
+
+// 新規登録後の写真保存失敗時も、同じ車を再保存できるよう編集状態にする
+function setEditingUi() {
   document.getElementById('formTitle').textContent = '愛車の内容を直す';
   saveButton.textContent = '保存する';
   document.getElementById('newCar').hidden = false;      // 新規登録ボタンを表示
   document.getElementById('deleteCar').hidden = false;   // 削除ボタンを表示
   document.getElementById('deleteCarHelp').hidden = false;
-  document.getElementById('customSection').open = car.customs.length > 0;
-
-  showMyCars();
-  await renderMenu(editing.slug);  // メニューの行き先をこの車に更新
 }
 
 // 「登録を消す」ボタン
