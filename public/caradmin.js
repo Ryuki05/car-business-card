@@ -32,6 +32,7 @@ function day(iso) {
 
 // JSON 送信時の HTTP ヘッダ
 const jsonHeaders = { 'Content-Type': 'application/json' };
+let adminData = { users: [], cars: [] };
 
 // ===== ダッシュボード読み込み ==================================
 
@@ -60,17 +61,42 @@ async function load() {
   // ログイン成功：ダッシュボードを表示
   $('loginForm').hidden = true;
   $('dashboard').hidden = false;
+  adminData = data;
+  const selectedRecipient = $('recipient').value;
+  $('recipient').innerHTML = '<option value="all">全ユーザー（今後登録するユーザーを含む）</option>' +
+    data.users.map((u) => '<option value="' + u.id + '">' + escapeHtml(u.loginId) + '</option>').join('');
+  if ([...$('recipient').options].some((option) => option.value === selectedRecipient)) {
+    $('recipient').value = selectedRecipient;
+  } else {
+    $('recipient').insertAdjacentHTML('beforeend', '<option value="" selected>送信先が見つかりません。選び直してください</option>');
+  }
+  $('announcements').innerHTML = data.announcements.map((item) =>
+    '<article class="admin-announcement"><strong>' + escapeHtml(item.title) + '</strong> ' +
+    '<span class="small">' + escapeHtml(day(item.createdAt)) + ' ／ ' +
+    escapeHtml(item.recipientId === null ? '全ユーザー' : item.loginId) + '</span>' +
+    '<p class="announcement-body">' + escapeHtml(item.body) + '</p>' +
+    '<button type="button" class="small-btn danger" data-announcement="' + item.id + '">削除</button></article>'
+  ).join('') || '<p class="small">まだありません</p>';
+  $('audit').innerHTML = data.audit.map((item) =>
+    '<tr><td>' + escapeHtml(new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })) +
+    '</td><td>' + escapeHtml(item.action) + '</td><td>' + escapeHtml(item.target) + '</td></tr>'
+  ).join('') || '<tr><td colspan="3">まだありません</td></tr>';
 
   // ===== ユーザー統計 ===================================================
 
   // アカウント総数・車の登録総数を表示
   $('userCount').textContent = data.users.length;
   $('carCount').textContent = data.cars.length;
+  renderTables();
+}
 
+function renderTables() {
+  const userQuery = $('userSearch').value.trim().toLowerCase();
+  const carQuery = $('carSearch').value.trim().toLowerCase();
   // ===== ユーザー一覧テーブル ============================================
 
   // アカウント情報を表の行に変換して、HTML で表示
-  $('users').innerHTML = data.users.map((u) =>
+  $('users').innerHTML = adminData.users.filter((u) => u.loginId.toLowerCase().includes(userQuery)).map((u) =>
     '<tr>' +
       '<td>' + escapeHtml(u.loginId) + '</td>' +  // ログイン ID
       '<td>' + day(u.createdAt) + '</td>' +        // アカウント作成日
@@ -89,7 +115,9 @@ async function load() {
   // ===== 車一覧テーブル ================================================
 
   // 登録されている全ての車をリストアップ
-  $('cars').innerHTML = data.cars.map((c) =>
+  $('cars').innerHTML = adminData.cars.filter((c) =>
+    [c.maker, c.model, c.ownerName, c.loginId].some((value) => value.toLowerCase().includes(carQuery))
+  ).map((c) =>
     '<tr>' +
       '<td>' + escapeHtml(c.maker + ' ' + c.model) + '</td>' +  // メーカー・車名
       '<td>' + escapeHtml(c.ownerName) + '</td>' +               // オーナー名
@@ -145,11 +173,12 @@ $('loginForm').addEventListener('submit', async (e) => {
 
 // 「ログアウト」ボタン
 $('logout').addEventListener('click', async () => {
-  // ログアウト API を呼び出し（エラーは無視）
-  await api(BASE + '/logout', { method: 'POST' }).catch(() => {});
-
-  // ページを再読み込みしてログイン画面に戻す
-  location.reload();
+  try {
+    await api(BASE + '/logout', { method: 'POST' });
+    location.reload();
+  } catch (error) {
+    showNotice(error.message);
+  }
 });
 
 // ===== リロードボタン ========================================
@@ -157,6 +186,100 @@ $('logout').addEventListener('click', async () => {
 // 「データを更新」ボタン：テーブルを再読み込み
 $('reload').addEventListener('click', () => {
   load().catch((error) => showNotice(error.message));
+});
+
+$('userSearch').addEventListener('input', renderTables);
+$('carSearch').addEventListener('input', renderTables);
+
+$('announcementForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const recipient = $('recipient');
+  const destination = recipient.selectedOptions[0].textContent;
+  if (!confirm('「' + destination + '」にお知らせを送信しますか？')) return;
+  const button = $('sendAnnouncement');
+  button.disabled = true;
+  try {
+    await api(BASE + '/announcements', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        recipientId: recipient.value === 'all' ? null : Number(recipient.value),
+        title: $('announcementTitle').value,
+        body: $('announcementBody').value,
+      }),
+    });
+  } catch (error) {
+    showNotice(error.message);
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  event.target.reset();
+  try {
+    await load();
+    showNotice('お知らせを送信しました。');
+  } catch (error) {
+    showNotice('お知らせは送信しましたが、画面の更新に失敗しました：' + error.message);
+  }
+});
+
+$('announcements').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-announcement]');
+  if (!button || !confirm('このお知らせを削除しますか？ユーザーの画面からも消えます。')) return;
+  button.disabled = true;
+  try {
+    await api(BASE + '/announcements/' + encodeURIComponent(button.dataset.announcement), { method: 'DELETE' });
+  } catch (error) {
+    showNotice(error.message);
+    button.disabled = false;
+    return;
+  }
+  try {
+    await load();
+    showNotice('お知らせを削除しました。');
+  } catch (error) {
+    showNotice('お知らせは削除しましたが、画面の更新に失敗しました：' + error.message);
+  }
+});
+
+let passwordUser = null;
+$('cancelPassword').addEventListener('click', () => $('passwordDialog').close());
+$('passwordDialog').addEventListener('cancel', (event) => {
+  if ($('resetPassword').disabled) event.preventDefault();
+});
+$('passwordDialog').addEventListener('close', () => {
+  $('passwordForm').reset();
+  $('passwordNotice').textContent = '';
+  passwordUser = null;
+});
+$('passwordForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const target = passwordUser;
+  if (!target) return;
+  const button = $('resetPassword');
+  button.disabled = true;
+  $('cancelPassword').disabled = true;
+  try {
+    await api(BASE + '/users/' + encodeURIComponent(target.id) + '/password', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ password: $('newPassword').value }),
+    });
+  } catch (error) {
+    $('passwordNotice').textContent = error.message;
+    return;
+  } finally {
+    button.disabled = false;
+    $('cancelPassword').disabled = false;
+  }
+  $('passwordDialog').close();
+  const message = '「' + target.name + '」のパスワードを決め直しました。本人に安全な方法で伝えてください。';
+  try {
+    await load();
+    showNotice(message);
+  } catch (error) {
+    showNotice(message + ' 管理画面の更新に失敗しました：' + error.message);
+  }
 });
 
 // ===== 管理操作（ユーザー・車の削除、パスワードリセット） ========
@@ -210,21 +333,10 @@ document.addEventListener('click', async (e) => {
     // ===== パスワードリセット =============================================
 
     else {
-      // プロンプトでユーザーに新しいパスワードを入力させる
-      const password = prompt('「' + name + '」の新しいパスワード（8文字以上）');
-      if (!password) return;  // キャンセルなら中止
-
-      // サーバーにパスワードリセットリクエスト
-      await api(BASE + '/users/' + button.dataset.reset + '/password', {
-        method: 'POST',
-        headers: jsonHeaders,
-        body: JSON.stringify({ password }),
-      });
-
-      // 成功メッセージを表示
-      showNotice(
-        '「' + name + '」のパスワードを決め直しました。本人に伝えてください。'
-      );
+      passwordUser = { id: button.dataset.reset, name };
+      $('passwordTarget').textContent = '対象：' + name;
+      $('passwordDialog').showModal();
+      return;
     }
 
     // 操作完了後、テーブルを再読み込み

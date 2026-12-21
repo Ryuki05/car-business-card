@@ -555,7 +555,32 @@ async function handleAdmin(req, res, pathname, method, ip) {
 
   // アカウントと車の一覧
   if (method === 'GET' && api === '/data') {
-    return sendJson(res, 200, { users: await db.listUsers(), cars: await db.listAllCars() });
+    return sendJson(res, 200, {
+      users: await db.listUsers(), cars: await db.listAllCars(),
+      announcements: await db.listAdminAnnouncements(), audit: await db.listAdminActions(),
+    });
+  }
+
+  if (method === 'POST' && api === '/announcements') {
+    const data = await readJson(req);
+    if (!data || typeof data.title !== 'string' || typeof data.body !== 'string' ||
+        !(data.recipientId === null || (Number.isSafeInteger(data.recipientId) && data.recipientId > 0))) {
+      throw new HttpError(400, 'お知らせの内容または送信先が正しくありません');
+    }
+    const title = data.title.trim();
+    const body = data.body.trim();
+    if (!title || title.length > 100 || !body || body.length > 2000) {
+      throw new HttpError(400, '件名は100文字以内、本文は2000文字以内で入力してください');
+    }
+    const id = await db.createAnnouncement(data.recipientId, title, body);
+    if (id === null) throw new HttpError(404, '送信先のアカウントが見つかりません');
+    return sendJson(res, 201, { id });
+  }
+
+  const announcement = api.match(/^\/announcements\/(\d+)$/);
+  if (announcement && method === 'DELETE') {
+    if (!await db.deleteAnnouncement(Number(announcement[1]))) throw new HttpError(404, 'お知らせが見つかりません');
+    return sendJson(res, 200, { ok: true });
   }
 
   // 車を消す
@@ -563,14 +588,20 @@ async function handleAdmin(req, res, pathname, method, ip) {
   if (car && method === 'DELETE') {
     const found = await db.findCar(car[1]);
     if (!found) throw new HttpError(404, 'この車は登録されていません');
-    for (const photo of await db.deleteCar(found.id)) await removePhotoFile(photo);
+    const photos = await db.deleteCar(found.id, found.slug);
+    if (!photos) throw new HttpError(404, 'この車は登録されていません');
+    for (const photo of photos) await removePhotoFile(photo);
     return sendJson(res, 200, { ok: true });
   }
 
   // アカウントを消す（そのアカウントの車も全部消える）
   const user = api.match(/^\/users\/(\d+)$/);
   if (user && method === 'DELETE') {
-    for (const photo of await db.deleteUser(Number(user[1]))) await removePhotoFile(photo);
+    const found = await db.findUser(Number(user[1]));
+    if (!found) throw new HttpError(404, 'アカウントが見つかりません');
+    const photos = await db.deleteUser(Number(user[1]), found.loginId);
+    if (!photos) throw new HttpError(404, 'アカウントが見つかりません');
+    for (const photo of photos) await removePhotoFile(photo);
     return sendJson(res, 200, { ok: true });
   }
 
@@ -580,7 +611,11 @@ async function handleAdmin(req, res, pathname, method, ip) {
     const { password } = await readLoginForm(req);
     const problem = auth.checkPassword(password);
     if (problem) throw new HttpError(400, problem);
-    await db.setUserPassword(Number(reset[1]), await auth.hashPassword(password));
+    const found = await db.findUser(Number(reset[1]));
+    if (!found) throw new HttpError(404, 'アカウントが見つかりません');
+    if (!await db.setUserPassword(Number(reset[1]), await auth.hashPassword(password), found.loginId)) {
+      throw new HttpError(404, 'アカウントが見つかりません');
+    }
     return sendJson(res, 200, { ok: true });
   }
 
@@ -717,6 +752,20 @@ async function handle(req, res, canEdit) {
     return sendJson(res, 200, await db.listCarsOfUser(req.user.userId));
   }
 
+  if (pathname === '/api/my/announcements' && method === 'GET' && PUBLIC_MODE) {
+    if (!req.user) throw new HttpError(401, 'ログインしてください');
+    return sendJson(res, 200, await db.listAnnouncements(req.user.userId));
+  }
+
+  const readAnnouncement = pathname.match(/^\/api\/my\/announcements\/(\d+)\/read$/);
+  if (readAnnouncement && method === 'POST' && PUBLIC_MODE) {
+    if (!req.user) throw new HttpError(401, 'ログインしてください');
+    if (!await db.markAnnouncementRead(req.user.userId, Number(readAnnouncement[1]))) {
+      throw new HttpError(404, 'お知らせが見つかりません');
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (pathname === '/api/my/exchanged' && method === 'GET' && PUBLIC_MODE) {
     if (!req.user) throw new HttpError(401, 'ログインしてください');
     return sendJson(res, 200, await db.listExchangedCars(req.user.userId));
@@ -788,6 +837,7 @@ async function handle(req, res, canEdit) {
   if (m && method === 'DELETE') {
     const car = await requireOwner(req, m[1]);
     const photos = await db.deleteCar(car.id);
+    if (!photos) throw new HttpError(404, 'この車は登録されていません');
     for (const photo of photos) await removePhotoFile(photo);
     return sendJson(res, 200, { ok: true });
   }

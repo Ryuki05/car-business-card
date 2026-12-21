@@ -509,6 +509,37 @@ document.getElementById('exchangedCars').addEventListener('click', async (event)
   }
 });
 
+async function showAnnouncements() {
+  const status = document.getElementById('announcementsNotice');
+  try {
+    const items = await api('/api/my/announcements');
+    status.textContent = items.length ? '' : 'お知らせはありません。';
+    document.getElementById('announcementsList').innerHTML = items.map((item) =>
+      '<article class="admin-announcement"><strong>' + escapeHtml(item.title) + '</strong> ' +
+      '<span class="small">' + escapeHtml(new Date(item.createdAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })) +
+      (item.readAt ? ' ／ 既読' : ' ／ 未読') + '</span>' +
+      '<p class="announcement-body">' + escapeHtml(item.body) + '</p>' +
+      (item.readAt ? '' : '<button type="button" class="small-btn secondary" data-read-announcement="' +
+        item.id + '">既読にする</button>') + '</article>'
+    ).join('');
+  } catch (error) {
+    status.textContent = 'お知らせを読み込めませんでした：' + error.message;
+  }
+}
+
+document.getElementById('announcementsList').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-read-announcement]');
+  if (!button) return;
+  button.disabled = true;
+  try {
+    await api('/api/my/announcements/' + encodeURIComponent(button.dataset.readAnnouncement) + '/read', { method: 'POST' });
+    await showAnnouncements();
+  } catch (error) {
+    document.getElementById('announcementsNotice').textContent = error.message;
+    button.disabled = false;
+  }
+});
+
 // ===== 初期化 ================================================
 
 // グローバル状態：編集権限・アカウント情報など
@@ -533,6 +564,8 @@ async function start() {
     document.getElementById('accountName').textContent = info.loginId;
     document.getElementById('accountBox').hidden = false;
     if (info.canEdit) {
+      document.getElementById('announcementsCard').hidden = false;
+      await showAnnouncements();
       document.getElementById('exchangedCard').hidden = false;
       await showExchangedCars();
     }

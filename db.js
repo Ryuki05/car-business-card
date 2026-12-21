@@ -174,6 +174,32 @@ async function setup() {
     )
   `);
 
+  await run(`
+    CREATE TABLE IF NOT EXISTS announcements (
+      "id" ${ID},
+      "recipientId" INTEGER REFERENCES users("id") ON DELETE CASCADE,
+      "title" TEXT NOT NULL,
+      "body" TEXT NOT NULL,
+      "createdAt" TEXT NOT NULL
+    )
+  `);
+  await run(`
+    CREATE TABLE IF NOT EXISTS announcement_reads (
+      "announcementId" INTEGER NOT NULL REFERENCES announcements("id") ON DELETE CASCADE,
+      "userId" INTEGER NOT NULL REFERENCES users("id") ON DELETE CASCADE,
+      "readAt" TEXT NOT NULL,
+      PRIMARY KEY ("announcementId", "userId")
+    )
+  `);
+  await run(`
+    CREATE TABLE IF NOT EXISTS admin_audit (
+      "id" ${ID},
+      "action" TEXT NOT NULL,
+      "target" TEXT NOT NULL,
+      "createdAt" TEXT NOT NULL
+    )
+  `);
+
   // ここから下は、前の版で作った DB を使えるようにするためのもの
   if (usePg) {
     await run('ALTER TABLE cars ADD COLUMN IF NOT EXISTS "userId" INTEGER NOT NULL DEFAULT 0');
@@ -276,15 +302,23 @@ async function updateCar(carId, car, customs) {
 }
 
 // 車とカスタムを消して、消すべき写真の名前を返す
-async function deleteCar(carId) {
+async function deleteCarRows(db, carId) {
+  const [car] = await db('SELECT "photo" FROM cars WHERE "id" = ?', [carId]);
+  if (!car) return null;
+  const photos = [car.photo, ...(await listCustoms(carId, db)).map((c) => c.photo)];
+  await db('DELETE FROM exchanged_cars WHERE "carId" = ?', [carId]);
+  await db('DELETE FROM customs WHERE "carId" = ?', [carId]);
+  await db('DELETE FROM cars WHERE "id" = ?', [carId]);
+  return photos.filter(Boolean);
+}
+
+async function deleteCar(carId, auditTarget = null) {
   await ready;
   return transaction(async (db) => {
-    const [car] = await db('SELECT "photo" FROM cars WHERE "id" = ?', [carId]);
-    const photos = [car.photo, ...(await listCustoms(carId, db)).map((c) => c.photo)];
-    await db('DELETE FROM exchanged_cars WHERE "carId" = ?', [carId]);
-    await db('DELETE FROM customs WHERE "carId" = ?', [carId]);
-    await db('DELETE FROM cars WHERE "id" = ?', [carId]);
-    return photos.filter(Boolean);
+    const photos = await deleteCarRows(db, carId);
+    if (!photos) return null;
+    if (auditTarget !== null) await recordAdminAction('車削除', auditTarget, db);
+    return photos;
   });
 }
 
@@ -343,11 +377,15 @@ async function findUserByLoginId(loginId) {
   return (await run('SELECT * FROM users WHERE "loginId" = ?', [loginId]))[0];
 }
 
-async function setUserPassword(userId, passwordHash) {
+async function setUserPassword(userId, passwordHash, auditTarget = null) {
   await ready;
-  await run('UPDATE users SET "passwordHash" = ? WHERE "id" = ?', [passwordHash, userId]);
-  // パスワードを変えたら、今ログインしているブラウザも全部ログアウトさせる
-  await run('DELETE FROM sessions WHERE "userId" = ? AND "role" = \'user\'', [userId]);
+  return transaction(async (db) => {
+    const rows = await db('UPDATE users SET "passwordHash" = ? WHERE "id" = ? RETURNING "id"', [passwordHash, userId]);
+    if (!rows.length) return false;
+    await db('DELETE FROM sessions WHERE "userId" = ? AND "role" = \'user\'', [userId]);
+    if (auditTarget !== null) await recordAdminAction('パスワード再設定', auditTarget, db);
+    return true;
+  });
 }
 
 // アカウントの車の一覧（新しく直した順）
@@ -426,16 +464,95 @@ async function listAllCars() {
 }
 
 // アカウントを消す。そのアカウントの車も全部消して、消すべき写真の名前を返す
-async function deleteUser(userId) {
+async function deleteUser(userId, auditTarget = null) {
   await ready;
-  const photos = [];
-  for (const car of await run('SELECT "id" FROM cars WHERE "userId" = ?', [userId])) {
-    photos.push(...await deleteCar(Number(car.id)));
-  }
-  await run('DELETE FROM exchanged_cars WHERE "userId" = ?', [userId]);
-  await run('DELETE FROM sessions WHERE "userId" = ? AND "role" = \'user\'', [userId]);
-  await run('DELETE FROM users WHERE "id" = ?', [userId]);
-  return photos;
+  return transaction(async (db) => {
+    const [user] = await db('SELECT "id" FROM users WHERE "id" = ?', [userId]);
+    if (!user) return null;
+    const photos = [];
+    for (const car of await db('SELECT "id" FROM cars WHERE "userId" = ?', [userId])) {
+      const carPhotos = await deleteCarRows(db, Number(car.id));
+      if (carPhotos) photos.push(...carPhotos);
+    }
+    await db('DELETE FROM exchanged_cars WHERE "userId" = ?', [userId]);
+    await db('DELETE FROM sessions WHERE "userId" = ? AND "role" = \'user\'', [userId]);
+    await db('DELETE FROM announcement_reads WHERE "userId" = ? OR "announcementId" IN ' +
+             '(SELECT "id" FROM announcements WHERE "recipientId" = ?)', [userId, userId]);
+    await db('DELETE FROM announcements WHERE "recipientId" = ?', [userId]);
+    await db('DELETE FROM users WHERE "id" = ?', [userId]);
+    if (auditTarget !== null) await recordAdminAction('アカウント削除', auditTarget, db);
+    return photos;
+  });
+}
+
+async function findUser(userId) {
+  await ready;
+  return (await run('SELECT "id", "loginId" FROM users WHERE "id" = ?', [userId]))[0];
+}
+
+async function recordAdminAction(action, target, db = run) {
+  await db('INSERT INTO admin_audit ("action", "target", "createdAt") VALUES (?, ?, ?)',
+    [action, target, new Date().toISOString()]);
+}
+
+async function listAdminActions() {
+  await ready;
+  return run('SELECT "action", "target", "createdAt" FROM admin_audit ORDER BY "id" DESC LIMIT 100');
+}
+
+async function createAnnouncement(recipientId, title, body) {
+  await ready;
+  return transaction(async (db) => {
+    let destination = '全ユーザー';
+    if (recipientId !== null) {
+      const users = await db('SELECT "id", "loginId" FROM users WHERE "id" = ?', [recipientId]);
+      if (!users.length) return null;
+      destination = users[0].loginId;
+    }
+    const [row] = await db(
+      'INSERT INTO announcements ("recipientId", "title", "body", "createdAt") VALUES (?, ?, ?, ?) RETURNING "id"',
+      [recipientId, title, body, new Date().toISOString()]);
+    await recordAdminAction('お知らせ送信', 'お知らせ #' + row.id + ' ／ ' + destination, db);
+    return Number(row.id);
+  });
+}
+
+async function listAdminAnnouncements() {
+  await ready;
+  return run('SELECT a."id", a."title", a."body", a."createdAt", a."recipientId", u."loginId" ' +
+    'FROM announcements a LEFT JOIN users u ON u."id" = a."recipientId" ORDER BY a."id" DESC LIMIT 100');
+}
+
+async function deleteAnnouncement(id) {
+  await ready;
+  return transaction(async (db) => {
+    const [row] = await db('SELECT "id" FROM announcements WHERE "id" = ?', [id]);
+    if (!row) return false;
+    await db('DELETE FROM announcement_reads WHERE "announcementId" = ?', [id]);
+    await db('DELETE FROM announcements WHERE "id" = ?', [id]);
+    await recordAdminAction('お知らせ削除', 'お知らせ #' + id, db);
+    return true;
+  });
+}
+
+async function listAnnouncements(userId) {
+  await ready;
+  return run('SELECT a."id", a."title", a."body", a."createdAt", r."readAt" ' +
+    'FROM announcements a LEFT JOIN announcement_reads r ON r."announcementId" = a."id" AND r."userId" = ? ' +
+    'WHERE a."recipientId" IS NULL OR a."recipientId" = ? ORDER BY a."id" DESC LIMIT 100', [userId, userId]);
+}
+
+async function markAnnouncementRead(userId, id) {
+  await ready;
+  const rows = await run(
+    'INSERT INTO announcement_reads ("announcementId", "userId", "readAt") ' +
+    'SELECT "id", ?, ? FROM announcements WHERE "id" = ? AND ("recipientId" IS NULL OR "recipientId" = ?) ' +
+    'ON CONFLICT ("announcementId", "userId") DO NOTHING RETURNING "announcementId"',
+    [userId, new Date().toISOString(), id, userId]);
+  if (rows.length) return true;
+  return Boolean((await run(
+    'SELECT "id" FROM announcements WHERE "id" = ? AND ("recipientId" IS NULL OR "recipientId" = ?)',
+    [id, userId])).length);
 }
 
 module.exports = {
@@ -444,5 +561,7 @@ module.exports = {
   createUser, findUserByLoginId, setUserPassword, listCarsOfUser,
   listExchangedCars, saveExchangedCar, removeExchangedCar,
   createSession, findSession, deleteSession,
-  listUsers, listAllCars, deleteUser,
+  listUsers, listAllCars, deleteUser, findUser,
+  createAnnouncement, listAdminAnnouncements, deleteAnnouncement, listAnnouncements, markAnnouncementRead,
+  listAdminActions,
 };

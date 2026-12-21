@@ -53,9 +53,35 @@
       </div>
     </div>
 
+    <section class="card">
+      <h2>お知らせを送る</h2>
+      <form id="announcementForm">
+        <label>送信先
+          <select id="recipient" required>
+            <option value="all">全ユーザー（今後登録するユーザーを含む）</option>
+          </select>
+        </label>
+        <label>件名
+          <input id="announcementTitle" maxlength="100" required>
+        </label>
+        <label>本文
+          <textarea id="announcementBody" maxlength="2000" rows="5" required></textarea>
+        </label>
+        <p class="small">送信前に宛先を確認してください。削除するとユーザーの画面からも消えます。</p>
+        <button type="submit" id="sendAnnouncement">送信する</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>お知らせの送信履歴</h2>
+      <p class="small">最新100件を表示します。</p>
+      <div id="announcements"></div>
+    </section>
+
     <!-- === アカウント管理テーブル === -->
     <div class="card">
       <h2>アカウント</h2>
+      <label>アカウントを検索 <input id="userSearch" type="search" autocomplete="off"></label>
       <div class="table-wrap">
         <table class="admin-table">
           <thead>
@@ -75,6 +101,7 @@
     <!-- === 車管理テーブル === -->
     <div class="card">
       <h2>登録された車</h2>
+      <label>車を検索 <input id="carSearch" type="search" autocomplete="off"></label>
       <div class="table-wrap">
         <table class="admin-table">
           <thead>
@@ -92,8 +119,34 @@
         </table>
       </div>
     </div>
+    <section class="card">
+      <h2>管理操作の履歴</h2>
+      <p class="small">最新100件を表示します。パスワードやお知らせの本文は記録しません。</p>
+      <div class="table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>日時</th><th>操作</th><th>対象</th></tr></thead>
+          <tbody id="audit"></tbody>
+        </table>
+      </div>
+    </section>
   </div>
 </main>
+
+<dialog id="passwordDialog" aria-labelledby="passwordDialogTitle">
+  <h2 id="passwordDialogTitle">パスワードを決め直す</h2>
+  <p id="passwordTarget"></p>
+  <form id="passwordForm">
+    <label>新しいパスワード（8〜100文字）
+      <input id="newPassword" type="password" minlength="8" maxlength="100" autocomplete="new-password" required>
+    </label>
+    <p class="small">再設定すると、そのアカウントのログインはすべて解除されます。新しいパスワードは安全な方法で本人に伝えてください。</p>
+    <div class="button-row">
+      <button type="submit" id="resetPassword">再設定する</button>
+      <button type="button" class="secondary" id="cancelPassword">やめる</button>
+    </div>
+    <p id="passwordNotice" class="notice" role="alert"></p>
+  </form>
+</dialog>
 
 <!-- ===== スクリプト読み込み ===== -->
 <!-- common.js：全画面で共通の関数・定数 -->

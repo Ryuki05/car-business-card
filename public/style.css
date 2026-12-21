@@ -356,6 +356,12 @@ h1 { font-family: var(--heavy); }
 
 .form-section[open] > summary { margin-bottom: 18px; }
 
+.admin-announcement {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.announcement-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* card 内の h2（見出し） */
 h2 {
   /* マージン・パディング */

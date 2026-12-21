@@ -28,7 +28,7 @@ test('認可、入力検証、共有と名刺交換を検証する', async (t) =
   ].join(' ');
   const child = spawn(process.execPath, ['-e', launcher], {
     cwd: dir,
-    env: { ...process.env, PUBLIC_MODE: '1', PORT: String(port), DATABASE_URL: '',
+    env: { ...process.env, PUBLIC_MODE: '1', PORT: String(port), DATABASE_URL: '', ADMIN_ID: 'admin', ADMIN_PASSWORD: 'admin-test-password',
       APP_URL: '', RENDER_EXTERNAL_URL: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -77,6 +77,74 @@ test('認可、入力検証、共有と名刺交換を検証する', async (t) =
 
   const owner = await signup('owner');
   const visitor = await signup('visitor');
+  assert.equal((await request('/Caradmin/api/data', { cookie: owner })).status, 401);
+  assert.equal((await request('/api/my/announcements')).status, 401);
+  const adminLogin = await request('/Caradmin/api/login', {
+    method: 'POST', data: { loginId: 'admin', password: 'admin-test-password' },
+  });
+  assert.equal(adminLogin.status, 200);
+  const admin = adminLogin.cookie;
+  const initialAdminData = await request('/Caradmin/api/data', { cookie: admin });
+  const ownerId = initialAdminData.body.users.find((u) => u.loginId === 'owner').id;
+  assert.equal((await request('/Caradmin/api/announcements', {
+    method: 'POST', cookie: owner, data: { recipientId: null, title: 'No', body: 'No' },
+  })).status, 401);
+  assert.equal((await request('/Caradmin/api/announcements', {
+    method: 'POST', cookie: admin, headers: { origin: 'https://other.example' },
+    data: { recipientId: null, title: 'No', body: 'No' },
+  })).status, 403);
+  assert.equal((await request('/Caradmin/api/announcements', {
+    method: 'POST', cookie: admin, data: { recipientId: null, title: '', body: 'No' },
+  })).status, 400);
+  assert.equal((await request('/Caradmin/api/announcements', {
+    method: 'POST', cookie: admin, data: { recipientId: 999999, title: 'No', body: 'No' },
+  })).status, 404);
+  const global = await request('/Caradmin/api/announcements', {
+    method: 'POST', cookie: admin, data: { recipientId: null, title: '全体', body: '全員へ' },
+  });
+  const personal = await request('/Caradmin/api/announcements', {
+    method: 'POST', cookie: admin, data: { recipientId: ownerId, title: '個別', body: '<script>private</script>' },
+  });
+  assert.equal(global.status, 201);
+  assert.equal(personal.status, 201);
+  const ownerMessages = await request('/api/my/announcements', { cookie: owner });
+  assert.equal(ownerMessages.body.length, 2);
+  assert.equal(ownerMessages.body[0].body, '<script>private</script>');
+  assert.equal((await request('/api/my/announcements', { cookie: visitor })).body.length, 1);
+  const lateUser = await signup('late_user');
+  assert.deepEqual((await request('/api/my/announcements', { cookie: lateUser })).body.map((m) => m.id), [global.body.id]);
+  assert.equal((await request('/api/my/announcements/' + personal.body.id + '/read', {
+    method: 'POST', cookie: visitor,
+  })).status, 404);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await request('/api/my/announcements/' + global.body.id + '/read', {
+      method: 'POST', cookie: owner,
+    })).status, 200);
+  }
+  assert.ok((await request('/api/my/announcements', { cookie: owner })).body.find((m) => m.id === global.body.id).readAt);
+  assert.equal((await request('/api/my/announcements', { cookie: visitor })).body[0].readAt, null);
+  assert.equal((await request('/Caradmin/api/announcements/' + personal.body.id, {
+    method: 'DELETE', cookie: admin,
+  })).status, 200);
+  assert.equal((await request('/api/my/announcements', { cookie: owner })).body.length, 1);
+  const adminData = await request('/Caradmin/api/data', { cookie: admin });
+  assert.equal(adminData.body.announcements.length, 1);
+  assert.equal(adminData.body.audit.filter((a) => a.action === 'お知らせ送信').length, 2);
+  assert.ok(adminData.body.audit.some((a) => a.action === 'お知らせ送信' && a.target.includes('owner')));
+  assert.equal(adminData.body.audit[0].action, 'お知らせ削除');
+  const lateId = adminData.body.users.find((u) => u.loginId === 'late_user').id;
+  assert.equal((await request('/Caradmin/api/announcements', {
+    method: 'POST', cookie: admin, data: { recipientId: lateId, title: '個別', body: '削除対象' },
+  })).status, 201);
+  assert.equal((await request('/Caradmin/api/users/' + lateId + '/password', {
+    method: 'POST', cookie: admin, data: { password: 'new-password123' },
+  })).status, 200);
+  assert.equal((await request('/api/my/announcements', { cookie: lateUser })).status, 401);
+  assert.equal((await request('/Caradmin/api/users/' + lateId, { method: 'DELETE', cookie: admin })).status, 200);
+  const afterDelete = await request('/Caradmin/api/data', { cookie: admin });
+  assert.equal(afterDelete.body.announcements.length, 1);
+  assert.equal(afterDelete.body.audit[0].action, 'アカウント削除');
+  assert.ok(afterDelete.body.audit.some((a) => a.action === 'パスワード再設定'));
   const carData = { ownerName: 'Owner', maker: 'Toyota', model: 'GR86', katashiki: 'ZN8', customs: [] };
   const created = await request('/api/cars', {
     method: 'POST', cookie: owner,
