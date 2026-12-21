@@ -344,6 +344,18 @@ h1 { font-family: var(--heavy); }
   box-shadow: 0 6px 18px rgba(0, 0, 0, .4);
 }
 
+.form-section > summary {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.35rem;
+  font-style: italic;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.form-section[open] > summary { margin-bottom: 18px; }
+
 /* card 内の h2（見出し） */
 h2 {
   /* マージン・パディング */

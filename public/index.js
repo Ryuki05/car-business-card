@@ -108,6 +108,7 @@ customsArea.addEventListener('click', (e) => {
 
 // 「カスタムを追加」ボタン
 document.getElementById('addCustom').addEventListener('click', () => {
+  document.getElementById('customSection').open = true;
   const newBox = addCustom();
   // 追加後、カテゴリセレクトにフォーカス
   newBox.querySelector('select').focus();
@@ -364,7 +365,7 @@ form.addEventListener('submit', async (e) => {
     }
 
     // 保存完了 → 愛車プロフィール画面に遷移
-    location.href = '/card/' + editing.slug + '?manage=1';
+    location.href = '/card/' + editing.slug + '?manage=1&saved=1';
   } catch (error) {
     // エラー時：空になったカスタム欄を1つ戻す
     if (customsArea.children.length === 0) {
@@ -415,6 +416,8 @@ async function openEditor(target) {
   saveButton.textContent = '保存する';
   document.getElementById('newCar').hidden = false;      // 新規登録ボタンを表示
   document.getElementById('deleteCar').hidden = false;   // 削除ボタンを表示
+  document.getElementById('deleteCarHelp').hidden = false;
+  document.getElementById('customSection').open = car.customs.length > 0;
 
   showMyCars();
   await renderMenu(editing.slug);  // メニューの行き先をこの車に更新
@@ -422,7 +425,7 @@ async function openEditor(target) {
 
 // 「登録を消す」ボタン
 document.getElementById('deleteCar').addEventListener('click', async () => {
-  if (!confirm('登録を消すと、QRコードを読んでも見られなくなります。元には戻せません。消しますか？')) {
+  if (!confirm('車の登録データ自体を完全に削除します。公開ページやQRコードも使えなくなり、元に戻せません。削除しますか？')) {
     return;
   }
 
@@ -485,7 +488,7 @@ async function showExchangedCars() {
       '<td>' + escapeHtml(car.katashiki) + '</td>' +
       '<td><a href="/card/' + encodeURIComponent(car.slug) + '">見る</a> ' +
       '<button type="button" class="small-btn secondary" data-remove-exchange="' +
-      escapeHtml(car.slug) + '">一覧から削除</button></td></tr>'
+      escapeHtml(car.slug) + '">名刺交換一覧から削除</button></td></tr>'
     ).join('');
   } catch (error) {
     notice.textContent = error.message;
@@ -495,7 +498,7 @@ async function showExchangedCars() {
 document.getElementById('exchangedCars').addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-remove-exchange]');
   if (!button) return;
-  if (!confirm('この車を名刺交換の一覧から削除しますか？')) return;
+  if (!confirm('この車を自分の名刺交換一覧からだけ削除します。車の登録データや公開ページには影響しません。削除しますか？')) return;
   button.disabled = true;
   try {
     await api('/api/my/exchanged/' + encodeURIComponent(button.dataset.removeExchange), { method: 'DELETE' });

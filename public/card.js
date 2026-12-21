@@ -192,6 +192,16 @@ $('saveExchange').addEventListener('click', async () => {
 // common.js の startCarPage 関数で、URL パラメータから車を取得して処理
 // car：取得した車情報オブジェクト
 startCarPage(async (car) => {
+  const pageUrl = new URL(location.href);
+  if (pageUrl.searchParams.get('saved') === '1') {
+    $('saveNotice').textContent = '保存しました。';
+    pageUrl.searchParams.delete('saved');
+    history.replaceState(null, '', pageUrl);
+    setTimeout(() => {
+      $('saveNotice').textContent = '';
+    }, 4000);
+  }
+
   // カテゴリのリストを取得（カスタムのグループ分けに使用）
   const categories = await api('/api/categories', publicView ? { credentials: 'omit' } : {});
 

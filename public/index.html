@@ -152,8 +152,8 @@
     </div>
 
     <!-- === SNS リンク === -->
-    <div class="card">
-      <h2>SNSのリンク</h2>
+    <details class="card form-section">
+      <summary>SNSのリンク（任意）</summary>
       <p class="small">プロフィールにボタンで表示します。公開してもよいアカウントだけ入れてください。使わない欄は空のままで大丈夫です。</p>
       <div class="grid">
         <label>Instagram
@@ -178,11 +178,11 @@
           <input name="sns" maxlength="200" type="url" autocomplete="off" placeholder="https://…">
         </label>
       </div>
-    </div>
+    </details>
 
     <!-- === カスタム情報 === -->
-    <div class="card">
-      <h2>カスタム内容</h2>
+    <details class="card form-section" id="customSection">
+      <summary>カスタム内容（任意）</summary>
       <p class="small">パーツ1つにつき1件入力します。分かる欄だけで大丈夫です。</p>
       <!-- カスタム欄をここに追加（index.js で動的に生成） -->
       <div id="customs"></div>
@@ -190,7 +190,7 @@
       <button type="button" id="addCustom" class="secondary">＋ カスタムを追加する</button>
       <!-- 費用公開チェック -->
       <label class="check"><input type="checkbox" name="showPrice">費用を公開ページにも表示する</label>
-    </div>
+    </details>
 
     <!-- === 通知・ボタン === -->
     <!-- 保存結果やエラーメッセージを表示 -->
@@ -200,8 +200,9 @@
       <!-- 編集時のみ表示：別の車を追加するボタン -->
       <a href="/" class="btn secondary" id="newCar" hidden>別の車を新しく登録する</a>
       <!-- 編集時のみ表示：この車を削除するボタン -->
-      <button type="button" id="deleteCar" class="danger" hidden>この車の登録を消す</button>
+      <button type="button" id="deleteCar" class="danger" hidden>車の登録データを完全に削除</button>
     </div>
+    <p id="deleteCarHelp" class="small" hidden>公開ページやQRコードも使えなくなり、元に戻せません。</p>
   </form>
 </main>
 
